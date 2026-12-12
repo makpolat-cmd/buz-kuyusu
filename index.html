@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="tr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="theme-color" content="#050b1a" />
+    <title>Buz Kuyusu</title>
+  </head>
+  <body>
+    <div id="app">
+      <canvas id="game-canvas"></canvas>
+
+      <div id="ui-layer">
+        <header class="hud-top">
+          <div class="hud-row">
+            <div class="hud-card">
+              <span class="hud-label">BÖLÜM</span>
+              <span id="hud-level" class="hud-value">1</span>
+            </div>
+
+            <button
+              id="btn-sound"
+              class="icon-btn"
+              type="button"
+              aria-label="Sesi Aç veya Kapat"
+              title="Ses"
+            >
+              <svg id="icon-sound-on" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+                <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+                <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+              </svg>
+              <svg id="icon-sound-off" class="hidden" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+                <line x1="23" y1="9" x2="17" y2="15"></line>
+                <line x1="17" y1="9" x2="23" y2="15"></line>
+              </svg>
+            </button>
+
+            <div class="hud-card hud-card-right">
+              <span class="hud-label">EN YÜKSEK</span>
+              <span id="hud-best" class="hud-value">0</span>
+            </div>
+          </div>
+
+          <div class="progress-wrap" aria-label="Kuyu İlerlemesi">
+            <span id="progress-cur" class="progress-badge">1</span>
+            <div class="progress-track">
+              <div id="progress-fill" class="progress-fill"></div>
+            </div>
+            <span id="progress-next" class="progress-badge progress-badge-next">2</span>
+          </div>
+
+          <div class="score-center">
+            <div id="hud-score" class="main-score">0</div>
+            <div id="streak-meter" class="streak-meter" aria-label="Buz Kıran Kombo Sayacı">
+              <span class="streak-pip" data-pip="1"></span>
+              <span class="streak-pip" data-pip="2"></span>
+              <span class="streak-pip" data-pip="3"></span>
+              <span id="streak-label" class="streak-text">BUZ KIRAN</span>
+            </div>
+          </div>
+        </header>
+
+        <div id="popup-layer" class="popup-layer"></div>
+
+        <footer id="drag-hint" class="drag-hint">
+          <div class="drag-pill">
+            <span class="drag-arrows">‹</span>
+            <span>Kuleyi döndürmek için yatay sürükle</span>
+            <span class="drag-arrows">›</span>
+          </div>
+        </footer>
+      </div>
+
+      <!-- Oyun Bitti / Tekrar Oyna Ekranı -->
+      <div id="gameover-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+        <div class="modal-card modal-danger">
+          <div class="modal-tag tag-danger">KIZGIN KOR</div>
+          <h1 class="modal-title">Oyun Bitti</h1>
+          <p class="modal-subtitle">Kar küresi kor dilimine değdi!</p>
+
+          <div id="gameover-record" class="record-banner hidden">YENİ EN YÜKSEK SKOR!</div>
+
+          <div class="stats-grid">
+            <div class="stat-box">
+              <span class="stat-label">SKOR</span>
+              <span id="go-score" class="stat-val">0</span>
+            </div>
+            <div class="stat-box">
+              <span class="stat-label">EN YÜKSEK</span>
+              <span id="go-best" class="stat-val">0</span>
+            </div>
+            <div class="stat-box">
+              <span class="stat-label">BÖLÜM</span>
+              <span id="go-level" class="stat-val">1</span>
+            </div>
+          </div>
+
+          <button id="btn-retry" class="primary-btn btn-aurora" type="button">
+            Tekrar Oyna
+          </button>
+        </div>
+      </div>
+
+      <!-- Bölüm Tamamlandı Ekranı -->
+      <div id="levelclear-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+        <div class="modal-card modal-aurora">
+          <div class="modal-tag tag-aurora">BUZ KUYUSU AŞILDI</div>
+          <h1 id="lc-title" class="modal-title">Bölüm 1 Tamamlandı!</h1>
+          <p class="modal-subtitle">Sonraki kuyu daha derin ve daha sıcak korlarla dolu.</p>
+
+          <div class="stats-grid stats-grid-2">
+            <div class="stat-box">
+              <span class="stat-label">TOPLAM SKOR</span>
+              <span id="lc-score" class="stat-val">0</span>
+            </div>
+            <div class="stat-box">
+              <span class="stat-label">EN YÜKSEK</span>
+              <span id="lc-best" class="stat-val">0</span>
+            </div>
+          </div>
+
+          <button id="btn-next-level" class="primary-btn btn-aurora" type="button">
+            Sonraki Bölüme Geç
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
