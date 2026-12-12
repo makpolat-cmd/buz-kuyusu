@@ -26,6 +26,10 @@ export class InputController {
     document.addEventListener(
       'touchmove',
       (e) => {
+        const target = e.target as HTMLElement | null;
+        if (target && target.closest('.shop-list')) {
+          return;
+        }
         if (e.cancelable) {
           e.preventDefault();
         }

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { SECTOR_ANGLE } from './types';
+import { PowerUpType, SECTOR_ANGLE } from './types';
 
 export const PILLAR_RADIUS = 0.96;
 export const RING_INNER_RADIUS = 0.99;
@@ -7,6 +7,8 @@ export const RING_OUTER_RADIUS = 2.46;
 export const BALL_ORBIT_RADIUS = 1.68;
 export const BALL_RADIUS = 0.27;
 export const FLOOR_THICKNESS = 0.38;
+
+type SliceVariant = 'SAFE' | 'CRACKED' | 'EMBER';
 
 function pushQuad(
   positions: number[],
@@ -34,16 +36,14 @@ function pushTri(
   positions.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]);
 }
 
-/**
- * [0, span * SECTOR_ANGLE] aralığında pahlı (beveled) low-poly halka dilimi üretir.
- * Açılar +Z ekseninden +X yönüne doğru ölçülür: x = r * sin(a), z = r * cos(a).
- * Kor (isEmber = true) dilimlerinin üst yüzeyine low-poly volkanik kor çıkıntıları eklenir.
- */
-function createArcSliceGeometry(span: number, isEmber: boolean): THREE.BufferGeometry {
+function createArcSliceGeometry(
+  span: number,
+  variant: SliceVariant
+): THREE.BufferGeometry {
   const pad = 0.014;
   const startAngle = pad;
   const endAngle = span * SECTOR_ANGLE - pad;
-  const subSteps = Math.max(2, span * 2); // Her 30° dilim için 2 faset (15° low-poly kırılım)
+  const subSteps = Math.max(2, span * 2);
   const stepAngle = (endAngle - startAngle) / subSteps;
 
   const rIn = RING_INNER_RADIUS;
@@ -51,9 +51,10 @@ function createArcSliceGeometry(span: number, isEmber: boolean): THREE.BufferGeo
   const rBevelIn = rIn + 0.07;
   const rBevelOut = rOut - 0.08;
 
+  // İnce çatlak buz biraz daha ince kesitli görünür
   const yTop = 0;
   const yShoulder = -0.055;
-  const yBot = -FLOOR_THICKNESS;
+  const yBot = variant === 'CRACKED' ? -FLOOR_THICKNESS * 0.68 : -FLOOR_THICKNESS;
 
   const positions: number[] = [];
 
@@ -67,7 +68,6 @@ function createArcSliceGeometry(span: number, isEmber: boolean): THREE.BufferGeo
     const a0 = startAngle + i * stepAngle;
     const a1 = a0 + stepAngle;
 
-    // Üst iç pah
     pushQuad(
       positions,
       pt(rIn, a0, yShoulder),
@@ -76,7 +76,6 @@ function createArcSliceGeometry(span: number, isEmber: boolean): THREE.BufferGeo
       pt(rIn, a1, yShoulder)
     );
 
-    // Ana üst yüzey
     pushQuad(
       positions,
       pt(rBevelIn, a0, yTop),
@@ -85,7 +84,6 @@ function createArcSliceGeometry(span: number, isEmber: boolean): THREE.BufferGeo
       pt(rBevelIn, a1, yTop)
     );
 
-    // Üst dış pah
     pushQuad(
       positions,
       pt(rBevelOut, a0, yTop),
@@ -94,7 +92,6 @@ function createArcSliceGeometry(span: number, isEmber: boolean): THREE.BufferGeo
       pt(rBevelOut, a1, yTop)
     );
 
-    // Dış yan duvar
     pushQuad(
       positions,
       pt(rOut, a0, yBot),
@@ -103,7 +100,6 @@ function createArcSliceGeometry(span: number, isEmber: boolean): THREE.BufferGeo
       pt(rOut, a0, yShoulder)
     );
 
-    // İç yan duvar
     pushQuad(
       positions,
       pt(rIn, a0, yBot),
@@ -112,7 +108,6 @@ function createArcSliceGeometry(span: number, isEmber: boolean): THREE.BufferGeo
       pt(rIn, a1, yBot)
     );
 
-    // Alt taban
     pushQuad(
       positions,
       pt(rIn, a0, yBot),
@@ -121,8 +116,7 @@ function createArcSliceGeometry(span: number, isEmber: boolean): THREE.BufferGeo
       pt(rOut, a0, yBot)
     );
 
-    // Kızgın kor dilimlerine görsel olarak ayırt edici low-poly kor piramitleri ekle
-    if (isEmber) {
+    if (variant === 'EMBER') {
       const aMid = (a0 + a1) * 0.5;
       const dA = stepAngle * 0.24;
       for (const rCenter of [1.38, 1.96]) {
@@ -137,10 +131,27 @@ function createArcSliceGeometry(span: number, isEmber: boolean): THREE.BufferGeo
         pushTri(positions, c2, c3, tip);
         pushTri(positions, c3, c0, tip);
       }
+    } else if (variant === 'CRACKED') {
+      // Çatlak buz diliminin üstünde zikzak kristal kırık sırtları
+      const aL = a0 + stepAngle * 0.22;
+      const aM = a0 + stepAngle * 0.62;
+      const aR = a0 + stepAngle * 0.82;
+      const ridgeH = 0.028;
+      pushTri(
+        positions,
+        pt(1.18, aL, yTop),
+        pt(1.72, aM - 0.03, yTop),
+        pt(1.68, aM + 0.02, yTop + ridgeH)
+      );
+      pushTri(
+        positions,
+        pt(1.68, aM, yTop),
+        pt(2.26, aR, yTop),
+        pt(1.98, aL + 0.04, yTop + ridgeH)
+      );
     }
   }
 
-  // Başlangıç kapağı (a = startAngle)
   const sInBot = pt(rIn, startAngle, yBot);
   const sOutBot = pt(rOut, startAngle, yBot);
   const sOutSh = pt(rOut, startAngle, yShoulder);
@@ -150,7 +161,6 @@ function createArcSliceGeometry(span: number, isEmber: boolean): THREE.BufferGeo
   pushQuad(positions, sInBot, sOutBot, sOutSh, sInSh);
   pushQuad(positions, sInSh, sOutSh, sBevOut, sBevIn);
 
-  // Bitiş kapağı (a = endAngle)
   const eInBot = pt(rIn, endAngle, yBot);
   const eOutBot = pt(rOut, endAngle, yBot);
   const eOutSh = pt(rOut, endAngle, yShoulder);
@@ -166,29 +176,90 @@ function createArcSliceGeometry(span: number, isEmber: boolean): THREE.BufferGeo
   return geo;
 }
 
+function createMultiplierBadgeTexture(
+  label: string,
+  accentColor: string
+): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.clearRect(0, 0, 128, 128);
+    ctx.fillStyle = 'rgba(5, 14, 34, 0.85)';
+    ctx.beginPath();
+    ctx.arc(64, 64, 54, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.lineWidth = 7;
+    ctx.strokeStyle = accentColor;
+    ctx.stroke();
+
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '900 52px system-ui, -apple-system, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(label, 64, 67);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.needsUpdate = true;
+  return tex;
+}
+
 export class AssetLibrary {
   private safeSliceGeos = new Map<number, THREE.BufferGeometry>();
+  private crackedSliceGeos = new Map<number, THREE.BufferGeometry>();
   private emberSliceGeos = new Map<number, THREE.BufferGeometry>();
 
   public readonly iceMaterial: THREE.MeshStandardMaterial;
+  public readonly crackedIceMaterial: THREE.MeshStandardMaterial;
+  public readonly crackedDamagedMaterial: THREE.MeshStandardMaterial;
   public readonly emberMaterial: THREE.MeshStandardMaterial;
+  public readonly frozenEmberMaterial: THREE.MeshStandardMaterial;
   public readonly pillarMaterial: THREE.MeshStandardMaterial;
   public readonly pillarGlowRingMat: THREE.MeshBasicMaterial;
   public readonly ballMaterial: THREE.MeshStandardMaterial;
   public readonly ballAuraMaterial: THREE.MeshBasicMaterial;
+  public readonly shieldWireMaterial: THREE.MeshBasicMaterial;
   public readonly shadowMaterial: THREE.MeshBasicMaterial;
   public readonly frostDecalMaterial: THREE.MeshBasicMaterial;
   public readonly finishBaseMaterial: THREE.MeshStandardMaterial;
   public readonly finishRuneMaterial: THREE.MeshBasicMaterial;
 
+  public readonly mult2Material: THREE.MeshStandardMaterial;
+  public readonly mult3Material: THREE.MeshStandardMaterial;
+  public readonly mult5Material: THREE.MeshStandardMaterial;
+
+  private readonly drillCoreMaterial: THREE.MeshStandardMaterial;
+  private readonly drillRingMaterial: THREE.MeshBasicMaterial;
+  private readonly shieldPickupMat: THREE.MeshStandardMaterial;
+  private readonly freezePickupMat: THREE.MeshStandardMaterial;
+  private readonly slowTimePickupMat: THREE.MeshStandardMaterial;
+  private readonly magnetBodyMat: THREE.MeshStandardMaterial;
+  private readonly crystalGemMaterial: THREE.MeshStandardMaterial;
+
   public readonly ballGeo: THREE.BufferGeometry;
   public readonly ballAuraGeo: THREE.BufferGeometry;
+  public readonly ballShieldGeo: THREE.BufferGeometry;
   public readonly shadowGeo: THREE.BufferGeometry;
   public readonly frostDecalGeo: THREE.BufferGeometry;
   public readonly shardGeo: THREE.BufferGeometry;
 
+  private readonly drillConeGeo: THREE.BufferGeometry;
+  private readonly drillCrownGeo: THREE.BufferGeometry;
+  private readonly drillHaloGeo: THREE.BufferGeometry;
+  private readonly shieldCoreGeo: THREE.BufferGeometry;
+  private readonly shieldShellGeo: THREE.BufferGeometry;
+  private readonly freezeBarGeo: THREE.BufferGeometry;
+  private readonly slowConeTopGeo: THREE.BufferGeometry;
+  private readonly slowConeBotGeo: THREE.BufferGeometry;
+  private readonly magnetArchGeo: THREE.BufferGeometry;
+  private readonly magnetTipGeo: THREE.BufferGeometry;
+  private readonly crystalGemGeo: THREE.BufferGeometry;
+  private readonly badgePlaneGeo: THREE.BufferGeometry;
+  private readonly badgeMaterials = new Map<number, THREE.MeshBasicMaterial>();
+
   constructor() {
-    // Güvenli buzul dilimi materyali
     this.iceMaterial = new THREE.MeshStandardMaterial({
       color: new THREE.Color('#9ee8ff'),
       emissive: new THREE.Color('#0c3b5e'),
@@ -198,7 +269,30 @@ export class AssetLibrary {
       flatShading: true
     });
 
-    // Kızgın kor dilimi materyali
+    // Çatlak ince buz (1. sekmeden önce açık buz-turkuaz)
+    this.crackedIceMaterial = new THREE.MeshStandardMaterial({
+      color: new THREE.Color('#d8fbff'),
+      emissive: new THREE.Color('#155e75'),
+      emissiveIntensity: 0.55,
+      roughness: 0.2,
+      metalness: 0.12,
+      transparent: true,
+      opacity: 0.88,
+      flatShading: true
+    });
+
+    // Çatlak ince buz (1. sekmeden sonra kırılmak üzere parlayan beyaz-camgöbeği)
+    this.crackedDamagedMaterial = new THREE.MeshStandardMaterial({
+      color: new THREE.Color('#ffffff'),
+      emissive: new THREE.Color('#2df8c5'),
+      emissiveIntensity: 0.95,
+      roughness: 0.15,
+      metalness: 0.15,
+      transparent: true,
+      opacity: 0.72,
+      flatShading: true
+    });
+
     this.emberMaterial = new THREE.MeshStandardMaterial({
       color: new THREE.Color('#ff3d14'),
       emissive: new THREE.Color('#ff5500'),
@@ -208,7 +302,16 @@ export class AssetLibrary {
       flatShading: true
     });
 
-    // Merkez buz sütunu materyali
+    // Dondurucu Dalga veya Buzul Kalkanı ile dondurulmuş kor dilimi materyali
+    this.frozenEmberMaterial = new THREE.MeshStandardMaterial({
+      color: new THREE.Color('#67e8f9'),
+      emissive: new THREE.Color('#0284c7'),
+      emissiveIntensity: 0.65,
+      roughness: 0.22,
+      metalness: 0.18,
+      flatShading: true
+    });
+
     this.pillarMaterial = new THREE.MeshStandardMaterial({
       color: new THREE.Color('#1d4f7a'),
       emissive: new THREE.Color('#0a2542'),
@@ -224,7 +327,6 @@ export class AssetLibrary {
       opacity: 0.35
     });
 
-    // Kar küresi
     this.ballMaterial = new THREE.MeshStandardMaterial({
       color: new THREE.Color('#f5fcff'),
       emissive: new THREE.Color('#5ce1e6'),
@@ -240,6 +342,13 @@ export class AssetLibrary {
       opacity: 0.0,
       blending: THREE.AdditiveBlending,
       depthWrite: false
+    });
+
+    this.shieldWireMaterial = new THREE.MeshBasicMaterial({
+      color: new THREE.Color('#38bdf8'),
+      wireframe: true,
+      transparent: true,
+      opacity: 0.78
     });
 
     this.shadowMaterial = new THREE.MeshBasicMaterial({
@@ -266,13 +375,94 @@ export class AssetLibrary {
     });
 
     this.finishRuneMaterial = new THREE.MeshBasicMaterial({
+      color: new THREE.Color('#fde047'),
+      transparent: true,
+      opacity: 0.88
+    });
+
+    this.mult2Material = new THREE.MeshStandardMaterial({
+      color: new THREE.Color('#38bdf8'),
+      emissive: new THREE.Color('#0369a1'),
+      emissiveIntensity: 0.7,
+      roughness: 0.25,
+      flatShading: true
+    });
+
+    this.mult3Material = new THREE.MeshStandardMaterial({
+      color: new THREE.Color('#c084fc'),
+      emissive: new THREE.Color('#7e22ce'),
+      emissiveIntensity: 0.75,
+      roughness: 0.25,
+      flatShading: true
+    });
+
+    this.mult5Material = new THREE.MeshStandardMaterial({
+      color: new THREE.Color('#facc15'),
+      emissive: new THREE.Color('#b45309'),
+      emissiveIntensity: 0.8,
+      roughness: 0.22,
+      flatShading: true
+    });
+
+    this.drillCoreMaterial = new THREE.MeshStandardMaterial({
+      color: new THREE.Color('#fde047'),
+      emissive: new THREE.Color('#f59e0b'),
+      emissiveIntensity: 0.9,
+      roughness: 0.2,
+      metalness: 0.25,
+      flatShading: true
+    });
+
+    this.drillRingMaterial = new THREE.MeshBasicMaterial({
       color: new THREE.Color('#2df8c5'),
       transparent: true,
-      opacity: 0.85
+      opacity: 0.9
+    });
+
+    this.shieldPickupMat = new THREE.MeshStandardMaterial({
+      color: new THREE.Color('#38bdf8'),
+      emissive: new THREE.Color('#0284c7'),
+      emissiveIntensity: 0.9,
+      roughness: 0.2,
+      flatShading: true
+    });
+
+    this.freezePickupMat = new THREE.MeshStandardMaterial({
+      color: new THREE.Color('#e0f2fe'),
+      emissive: new THREE.Color('#38bdf8'),
+      emissiveIntensity: 0.95,
+      roughness: 0.15,
+      flatShading: true
+    });
+
+    this.slowTimePickupMat = new THREE.MeshStandardMaterial({
+      color: new THREE.Color('#d8b4fe'),
+      emissive: new THREE.Color('#9333ea'),
+      emissiveIntensity: 0.95,
+      roughness: 0.2,
+      flatShading: true
+    });
+
+    this.magnetBodyMat = new THREE.MeshStandardMaterial({
+      color: new THREE.Color('#f472b6'),
+      emissive: new THREE.Color('#db2777'),
+      emissiveIntensity: 0.85,
+      roughness: 0.25,
+      flatShading: true
+    });
+
+    this.crystalGemMaterial = new THREE.MeshStandardMaterial({
+      color: new THREE.Color('#2df8c5'),
+      emissive: new THREE.Color('#0d9488'),
+      emissiveIntensity: 0.9,
+      roughness: 0.15,
+      metalness: 0.2,
+      flatShading: true
     });
 
     this.ballGeo = new THREE.IcosahedronGeometry(BALL_RADIUS, 1);
     this.ballAuraGeo = new THREE.IcosahedronGeometry(BALL_RADIUS * 1.45, 1);
+    this.ballShieldGeo = new THREE.IcosahedronGeometry(BALL_RADIUS * 1.72, 1);
 
     this.shadowGeo = new THREE.CircleGeometry(BALL_RADIUS * 0.95, 10);
     this.shadowGeo.rotateX(-Math.PI / 2);
@@ -282,63 +472,226 @@ export class AssetLibrary {
 
     this.shardGeo = new THREE.OctahedronGeometry(0.11, 0);
 
+    // 1. Çığ Dalışı matkap geometrileri
+    this.drillConeGeo = new THREE.ConeGeometry(0.21, 0.48, 6);
+    this.drillConeGeo.rotateX(Math.PI);
+    this.drillCrownGeo = new THREE.ConeGeometry(0.21, 0.2, 6);
+    this.drillCrownGeo.translate(0, 0.34, 0);
+    this.drillHaloGeo = new THREE.TorusGeometry(0.31, 0.035, 6, 12);
+    this.drillHaloGeo.rotateX(Math.PI / 2);
+
+    // 2. Buzul Kalkanı geometrileri
+    this.shieldCoreGeo = new THREE.OctahedronGeometry(0.18, 0);
+    this.shieldShellGeo = new THREE.IcosahedronGeometry(0.32, 0);
+
+    // 3. Dondurucu Dalga (6 kollu kar tanesi yıldızı)
+    this.freezeBarGeo = new THREE.BoxGeometry(0.58, 0.08, 0.09);
+
+    // 4. Buz Zamanı (kum saati çift piramit)
+    this.slowConeTopGeo = new THREE.ConeGeometry(0.21, 0.26, 5);
+    this.slowConeTopGeo.rotateX(Math.PI);
+    this.slowConeTopGeo.translate(0, 0.14, 0);
+    this.slowConeBotGeo = new THREE.ConeGeometry(0.21, 0.26, 5);
+    this.slowConeBotGeo.translate(0, -0.14, 0);
+
+    // 5. Kutup Mıknatısı (yarım halka U mıknatıs)
+    this.magnetArchGeo = new THREE.TorusGeometry(0.2, 0.065, 6, 10, Math.PI);
+    this.magnetTipGeo = new THREE.BoxGeometry(0.13, 0.14, 0.13);
+
+    // Kutup Kristali (elmas)
+    this.crystalGemGeo = new THREE.OctahedronGeometry(0.16, 0);
+    this.crystalGemGeo.scale(0.85, 1.45, 0.85);
+
+    // Çarpan etiketi düzlemi
+    this.badgePlaneGeo = new THREE.PlaneGeometry(0.72, 0.72);
+    this.badgeMaterials.set(
+      2,
+      new THREE.MeshBasicMaterial({
+        map: createMultiplierBadgeTexture('2x', '#38bdf8'),
+        transparent: true,
+        side: THREE.DoubleSide
+      })
+    );
+    this.badgeMaterials.set(
+      3,
+      new THREE.MeshBasicMaterial({
+        map: createMultiplierBadgeTexture('3x', '#c084fc'),
+        transparent: true,
+        side: THREE.DoubleSide
+      })
+    );
+    this.badgeMaterials.set(
+      5,
+      new THREE.MeshBasicMaterial({
+        map: createMultiplierBadgeTexture('5x', '#fde047'),
+        transparent: true,
+        side: THREE.DoubleSide
+      })
+    );
+
     for (let span = 1; span <= 4; span++) {
-      this.safeSliceGeos.set(span, createArcSliceGeometry(span, false));
+      this.safeSliceGeos.set(span, createArcSliceGeometry(span, 'SAFE'));
+    }
+    for (let span = 1; span <= 2; span++) {
+      this.crackedSliceGeos.set(span, createArcSliceGeometry(span, 'CRACKED'));
     }
     for (let span = 1; span <= 3; span++) {
-      this.emberSliceGeos.set(span, createArcSliceGeometry(span, true));
+      this.emberSliceGeos.set(span, createArcSliceGeometry(span, 'EMBER'));
     }
   }
 
-  public getSliceGeometry(span: number, isEmber: boolean): THREE.BufferGeometry {
-    const map = isEmber ? this.emberSliceGeos : this.safeSliceGeos;
+  public getSliceGeometry(
+    span: number,
+    variant: SliceVariant
+  ): THREE.BufferGeometry {
+    const map =
+      variant === 'EMBER'
+        ? this.emberSliceGeos
+        : variant === 'CRACKED'
+          ? this.crackedSliceGeos
+          : this.safeSliceGeos;
     let geo = map.get(span);
     if (!geo) {
-      geo = createArcSliceGeometry(span, isEmber);
+      geo = createArcSliceGeometry(span, variant);
       map.set(span, geo);
     }
     return geo;
   }
 
   /**
-   * Kuyu tabanındaki özgün low-poly Kutup Kristali Mührü platformu.
+   * 5 farklı güç türü için ayırt edici low-poly 3D kristal modelleri üretir.
    */
-  public createFinishPlatform(): THREE.Group {
+  public createPowerUpPickup(type: PowerUpType): THREE.Group {
+    const group = new THREE.Group();
+    group.userData.isPowerUp = true;
+
+    switch (type) {
+      case 'AVALANCHE_DRILL': {
+        const tip = new THREE.Mesh(this.drillConeGeo, this.drillCoreMaterial);
+        const crown = new THREE.Mesh(this.drillCrownGeo, this.drillCoreMaterial);
+        const halo = new THREE.Mesh(this.drillHaloGeo, this.drillRingMaterial);
+        halo.position.y = 0.14;
+        group.add(tip, crown, halo);
+        break;
+      }
+      case 'ICE_SHIELD': {
+        const core = new THREE.Mesh(this.shieldCoreGeo, this.shieldPickupMat);
+        const shell = new THREE.Mesh(this.shieldShellGeo, this.shieldWireMaterial);
+        group.add(core, shell);
+        break;
+      }
+      case 'FREEZE_WAVE': {
+        for (let i = 0; i < 3; i++) {
+          const bar = new THREE.Mesh(this.freezeBarGeo, this.freezePickupMat);
+          bar.rotation.z = (i * Math.PI) / 3;
+          group.add(bar);
+        }
+        const ring = new THREE.Mesh(this.drillHaloGeo, this.drillRingMaterial);
+        ring.rotation.x = Math.PI / 2;
+        ring.scale.setScalar(0.8);
+        group.add(ring);
+        break;
+      }
+      case 'SLOW_TIME': {
+        const top = new THREE.Mesh(this.slowConeTopGeo, this.slowTimePickupMat);
+        const bot = new THREE.Mesh(this.slowConeBotGeo, this.slowTimePickupMat);
+        const ring = new THREE.Mesh(this.drillHaloGeo, this.drillRingMaterial);
+        ring.scale.setScalar(0.78);
+        group.add(top, bot, ring);
+        break;
+      }
+      case 'MAGNET': {
+        const arch = new THREE.Mesh(this.magnetArchGeo, this.magnetBodyMat);
+        arch.position.y = 0.04;
+        const tipL = new THREE.Mesh(this.magnetTipGeo, this.freezePickupMat);
+        tipL.position.set(-0.2, -0.05, 0);
+        const tipR = new THREE.Mesh(this.magnetTipGeo, this.drillRingMaterial);
+        tipR.position.set(0.2, -0.05, 0);
+        group.add(arch, tipL, tipR);
+        break;
+      }
+    }
+
+    return group;
+  }
+
+  public createCrystalGem(): THREE.Mesh {
+    const mesh = new THREE.Mesh(this.crystalGemGeo, this.crystalGemMaterial);
+    mesh.userData.isCrystal = true;
+    return mesh;
+  }
+
+  /**
+   * Bölüm sonundaki 2x, 3x (kırılabilir 6 parçalı halka) ve 5x (taban mührü) platformlarını oluşturur.
+   */
+  public createMultiplierPlatform(
+    multiplier: 2 | 3 | 5,
+    breakable: boolean
+  ): THREE.Group {
     const group = new THREE.Group();
 
-    const baseGeo = new THREE.CylinderGeometry(
-      RING_OUTER_RADIUS * 1.12,
-      RING_OUTER_RADIUS * 0.96,
-      0.55,
-      12
-    );
-    baseGeo.translate(0, -0.275, 0);
-    const baseMesh = new THREE.Mesh(baseGeo, this.finishBaseMaterial);
-    group.add(baseMesh);
+    const mat =
+      multiplier === 2
+        ? this.mult2Material
+        : multiplier === 3
+          ? this.mult3Material
+          : this.mult5Material;
 
-    // Kutup yıldızı/kar kristali halkaları
-    const outerRingGeo = new THREE.RingGeometry(1.18, 2.32, 12);
-    outerRingGeo.rotateX(-Math.PI / 2);
-    const outerRing = new THREE.Mesh(outerRingGeo, this.finishRuneMaterial);
-    outerRing.position.y = 0.012;
-    group.add(outerRing);
+    if (breakable) {
+      // 6 adet 2-dilimlik parça (kırıldığında dışa doğru parçalanabilsin)
+      const sliceGeo = this.getSliceGeometry(2, 'SAFE');
+      for (let k = 0; k < 6; k++) {
+        const startSec = k * 2;
+        const mesh = new THREE.Mesh(sliceGeo, mat);
+        mesh.rotation.y = startSec * SECTOR_ANGLE;
+        mesh.userData.midAngle = (startSec + 1) * SECTOR_ANGLE;
+        group.add(mesh);
+      }
+    } else {
+      // 5x nihai Kutup Kristali Mührü tabanı
+      const baseGeo = new THREE.CylinderGeometry(
+        RING_OUTER_RADIUS * 1.15,
+        RING_OUTER_RADIUS * 0.98,
+        0.6,
+        12
+      );
+      baseGeo.translate(0, -0.3, 0);
+      const baseMesh = new THREE.Mesh(baseGeo, this.finishBaseMaterial);
+      group.add(baseMesh);
 
-    // 6 köşeli kristal kollar
-    const spokeGeo = new THREE.BoxGeometry(0.16, 0.04, 2.55);
-    for (let i = 0; i < 6; i++) {
-      const spoke = new THREE.Mesh(spokeGeo, this.finishRuneMaterial);
-      spoke.position.y = 0.025;
-      spoke.rotation.y = (i * Math.PI) / 6;
-      group.add(spoke);
+      const outerRingGeo = new THREE.RingGeometry(1.18, 2.38, 12);
+      outerRingGeo.rotateX(-Math.PI / 2);
+      const outerRing = new THREE.Mesh(outerRingGeo, this.finishRuneMaterial);
+      outerRing.position.y = 0.014;
+      group.add(outerRing);
+
+      const spokeGeo = new THREE.BoxGeometry(0.16, 0.04, 2.6);
+      for (let i = 0; i < 6; i++) {
+        const spoke = new THREE.Mesh(spokeGeo, this.finishRuneMaterial);
+        spoke.position.y = 0.026;
+        spoke.rotation.y = (i * Math.PI) / 6;
+        group.add(spoke);
+      }
+    }
+
+    // Halka çevresine 4 yönde 2x / 3x / 5x rozetleri yerleştir (kule döndükçe her açıdan okunur)
+    const badgeMat = this.badgeMaterials.get(multiplier);
+    if (badgeMat) {
+      for (let b = 0; b < 4; b++) {
+        const angle = (b * Math.PI) / 2 + 0.35;
+        const badge = new THREE.Mesh(this.badgePlaneGeo, badgeMat);
+        badge.userData.isDecoration = true;
+        const r = RING_OUTER_RADIUS + 0.36;
+        badge.position.set(r * Math.sin(angle), 0.32, r * Math.cos(angle));
+        badge.rotation.y = angle;
+        group.add(badge);
+      }
     }
 
     return group;
   }
 }
 
-/**
- * Arka planda dalgalanan low-poly Kutup Işığı (Aurora Borealis) şeritleri.
- */
 export class AuroraBackdrop {
   public readonly group = new THREE.Group();
   private ribbons: {
@@ -374,7 +727,6 @@ export class AuroraBackdrop {
     for (let i = 0; i < count; i++) {
       const x = pos.getX(i);
       const y = pos.getY(i);
-      // Hafif yay biçiminde kuyunun arkasına sar
       const normX = x / (width * 0.5);
       const zCurve = Math.cos(normX * 1.2) * 2.2;
       pos.setZ(i, zCurve);

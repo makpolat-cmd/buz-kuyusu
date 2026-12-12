@@ -1,21 +1,25 @@
 import {
   ContiguousSlice,
+  FloorCrystal,
   FloorData,
   GeneratedLevel,
+  MultiplierRingData,
+  PowerUpType,
   SECTOR_COUNT,
   SectorType
 } from './types';
 
 export const FLOOR_SPACING = 2.55;
+export const MULTIPLIER_RING_SPACING = 2.3;
 
 function modSector(s: number): number {
   return ((s % SECTOR_COUNT) + SECTOR_COUNT) % SECTOR_COUNT;
 }
 
-/**
- * Belirli bir tohumla deterministik ama çeşitli rastgele sayı üretici (Mulberry32).
- * Aynı bölümde "Tekrar Oyna" dendiğinde veya farklı bölümlerde dengeli dağılım sağlar.
- */
+function isSafeLike(t: SectorType): boolean {
+  return t === 'SAFE' || t === 'CRACKED';
+}
+
 function createRng(seed: number): () => number {
   let a = seed >>> 0;
   return () => {
@@ -27,20 +31,15 @@ function createRng(seed: number): () => number {
   };
 }
 
-/**
- * Verilen dizilimde herhangi bir tekil (1 dilimlik = 30°) dar boşluk varsa
- * en az 2 dilim (60°) olacak biçimde genişletir.
- */
 function enforceMinimumGapWidth(sectors: SectorType[]): void {
   for (let s = 0; s < SECTOR_COUNT; s++) {
     if (sectors[s] === 'GAP') {
       const prev = sectors[modSector(s - 1)];
       const next = sectors[modSector(s + 1)];
       if (prev !== 'GAP' && next !== 'GAP') {
-        // Yanındaki kor olmayan tarafı tercih ederek boşluğu 2 dilime çıkar
-        if (next === 'SAFE') {
+        if (isSafeLike(next)) {
           sectors[modSector(s + 1)] = 'GAP';
-        } else if (prev === 'SAFE') {
+        } else if (isSafeLike(prev)) {
           sectors[modSector(s - 1)] = 'GAP';
         } else {
           sectors[modSector(s + 1)] = 'GAP';
@@ -50,14 +49,9 @@ function enforceMinimumGapWidth(sectors: SectorType[]): void {
   }
 }
 
-/**
- * Bir iniş diliminden (landingSector) en az bir yönde (saat yönü veya tersi)
- * hiç EMBER dilimine değmeden en az 2 dilimlik bir GAP'e ulaşılabildiğini kontrol eder.
- */
 function hasSafeRouteToPlayableGap(sectors: SectorType[], startSector: number): boolean {
   if (sectors[startSector] === 'EMBER') return false;
   if (sectors[startSector] === 'GAP') {
-    // Zaten boşluğun içindeyse yanındaki dilimlerden biri de boşluk olmalı (>=2 dilim)
     return (
       sectors[modSector(startSector - 1)] === 'GAP' ||
       sectors[modSector(startSector + 1)] === 'GAP'
@@ -69,10 +63,9 @@ function hasSafeRouteToPlayableGap(sectors: SectorType[], startSector: number): 
       const idx = modSector(startSector + dir * step);
       const cell = sectors[idx];
       if (cell === 'EMBER') {
-        break; // Bu yön kor ile kapalı
+        break;
       }
       if (cell === 'GAP') {
-        // Boşluk en az 2 dilim mi?
         const nextIdx = modSector(idx + dir);
         const prevIdx = modSector(idx - dir);
         if (sectors[nextIdx] === 'GAP' || sectors[prevIdx] === 'GAP') {
@@ -85,24 +78,14 @@ function hasSafeRouteToPlayableGap(sectors: SectorType[], startSector: number): 
   return false;
 }
 
-/**
- * Tüm bölümün %100 oynanabilir olduğunu doğrular ve gerekirse anında onarır:
- * 1. Kat 0'da başlangıç noktası (dilim 0 ve komşuları) güvenli buz olmalı.
- * 2. Her katta en az bir adet >=2 dilimlik (60°) boşluk bulunmalı.
- * 3. Üst katın herhangi bir GAP diliminden düşüldüğünde alt katta doğrudan EMBER bulunmamalı.
- * 4. Her olası güvenli iniş noktasından en az bir yönde kor engelsiz boşluk rotası bulunmalı.
- */
 export function validateAndRepairFloors(floors: FloorData[]): boolean {
   if (floors.length === 0) return false;
 
-  // 1. Kat 0 başlangıç güvenliği (küre dilim 0 merkezinde başlar)
   const f0 = floors[0].sectors;
   for (const s of [11, 0, 1]) {
-    if (f0[s] !== 'SAFE') {
-      f0[s] = 'SAFE';
-    }
+    f0[s] = 'SAFE';
   }
-  // Kat 0'da en az 2 dilimlik boşluk bulunduğundan emin ol
+
   let f0HasGap = false;
   for (let s = 2; s <= 9; s++) {
     if (f0[s] === 'GAP' && f0[modSector(s + 1)] === 'GAP') {
@@ -121,12 +104,10 @@ export function validateAndRepairFloors(floors: FloorData[]): boolean {
     }
   }
 
-  // 2..N katları kontrol et
   for (let i = 1; i < floors.length; i++) {
     const prev = floors[i - 1].sectors;
     const curr = floors[i].sectors;
 
-    // En az bir adet >=2 dilimlik boşluk var mı?
     enforceMinimumGapWidth(curr);
     let hasValidGap = false;
     for (let s = 0; s < SECTOR_COUNT; s++) {
@@ -136,7 +117,6 @@ export function validateAndRepairFloors(floors: FloorData[]): boolean {
       }
     }
     if (!hasValidGap) {
-      // Üst katın boşluğundan farklı bir açıya 2 dilimlik boşluk aç
       let gapStart = 0;
       for (let s = 0; s < SECTOR_COUNT; s++) {
         if (prev[s] !== 'GAP') {
@@ -148,7 +128,6 @@ export function validateAndRepairFloors(floors: FloorData[]): boolean {
       curr[modSector(gapStart + 1)] = 'GAP';
     }
 
-    // Üst katta GAP olan hiçbir dilimin tam altında EMBER olamaz (kör düşüş koruması)
     const entrySectors: number[] = [];
     for (let s = 0; s < SECTOR_COUNT; s++) {
       if (prev[s] === 'GAP') {
@@ -159,7 +138,6 @@ export function validateAndRepairFloors(floors: FloorData[]): boolean {
       }
     }
 
-    // Tamamen GAP olmuş bir kat olmasın (en az 4 dolu dilim kalsın)
     let solidCount = curr.filter((t) => t !== 'GAP').length;
     if (solidCount < 4) {
       for (let s = 0; s < SECTOR_COUNT && solidCount < 5; s++) {
@@ -171,10 +149,8 @@ export function validateAndRepairFloors(floors: FloorData[]): boolean {
       enforceMinimumGapWidth(curr);
     }
 
-    // Her iniş diliminden boşluğa güvenli (EMBER engelsiz) en az bir yön bulunduğunu garanti et
     for (const entry of entrySectors) {
-      if (curr[entry] === 'SAFE' && !hasSafeRouteToPlayableGap(curr, entry)) {
-        // Saat yönünde en yakın GAP'e kadar olan EMBER dilimlerini SAFE yap
+      if (isSafeLike(curr[entry]) && !hasSafeRouteToPlayableGap(curr, entry)) {
         for (let step = 1; step < SECTOR_COUNT; step++) {
           const idx = modSector(entry + step);
           if (curr[idx] === 'GAP') break;
@@ -186,7 +162,6 @@ export function validateAndRepairFloors(floors: FloorData[]): boolean {
     }
   }
 
-  // Son doğrulama taraması
   if (f0[0] !== 'SAFE') return false;
   for (let i = 0; i < floors.length; i++) {
     const curr = floors[i].sectors;
@@ -204,7 +179,7 @@ export function validateAndRepairFloors(floors: FloorData[]): boolean {
       for (let s = 0; s < SECTOR_COUNT; s++) {
         if (prev[s] === 'GAP') {
           if (curr[s] === 'EMBER') return false;
-          if (curr[s] === 'SAFE' && !hasSafeRouteToPlayableGap(curr, s)) return false;
+          if (isSafeLike(curr[s]) && !hasSafeRouteToPlayableGap(curr, s)) return false;
         }
       }
     }
@@ -213,14 +188,10 @@ export function validateAndRepairFloors(floors: FloorData[]): boolean {
   return true;
 }
 
-/**
- * 12 dilimlik diziyi görsel 3B halka parçalarına (ContiguousSlice) dönüştürür.
- * Çok uzun buz yaylarını en fazla 4 dilimlik bloklara böler ki parçalanma efekti doğal görünsün.
- */
 export function buildContiguousSlices(sectors: SectorType[]): ContiguousSlice[] {
   const slices: ContiguousSlice[] = [];
+  let nextSliceId = 1;
 
-  // İlk GAP diliminden başlayarak dairesel birleştirme yapalım ki sınırda gereksiz bölünme olmasın
   let startOffset = 0;
   for (let i = 0; i < SECTOR_COUNT; i++) {
     if (sectors[i] === 'GAP') {
@@ -239,7 +210,8 @@ export function buildContiguousSlices(sectors: SectorType[]): ContiguousSlice[] 
     }
 
     let span = 1;
-    const maxSpan = type === 'EMBER' ? 3 : 4;
+    // CRACKED dilimler en fazla 2 dilim genişliğinde olsun ki 2 sekmede kırılan net paneller oluştursun
+    const maxSpan = type === 'CRACKED' ? 2 : type === 'EMBER' ? 3 : 4;
     while (
       i + span < SECTOR_COUNT &&
       sectors[modSector(startOffset + i + span)] === type &&
@@ -249,9 +221,12 @@ export function buildContiguousSlices(sectors: SectorType[]): ContiguousSlice[] 
     }
 
     slices.push({
+      id: nextSliceId++,
       type,
       startSector: secIdx,
-      span
+      span,
+      hits: 0,
+      broken: false
     });
 
     i += span;
@@ -260,17 +235,11 @@ export function buildContiguousSlices(sectors: SectorType[]): ContiguousSlice[] 
   return slices;
 }
 
-/**
- * Bölüm numarasına göre zorluğu dengeli artan ve %100 oynanabilir kuyu üretir.
- */
 export function generateLevel(levelNumber: number, attemptSalt = 0): GeneratedLevel {
   const lvl = Math.max(1, levelNumber);
   const rng = createRng(lvl * 7919 + attemptSalt * 104729 + 1337);
 
-  // Bölüm ilerledikçe kat sayısı 15'ten 38'e doğru kademeli artar
   const floorCount = Math.min(38, 13 + lvl * 2);
-
-  // Zorluk katsayısı (0.0 -> 1.0)
   const difficulty = Math.min(1, (lvl - 1) / 14);
 
   const floors: FloorData[] = [];
@@ -280,15 +249,13 @@ export function generateLevel(levelNumber: number, attemptSalt = 0): GeneratedLe
     const sectors: SectorType[] = new Array<SectorType>(SECTOR_COUNT).fill('SAFE');
 
     if (i === 0) {
-      // Başlangıç katı: dilim 11, 0, 1 kesinlikle güvenli buz
       const gapWidth = lvl <= 2 ? 3 : 2;
-      const gapStart = 4 + Math.floor(rng() * 4); // 4..7 arası
+      const gapStart = 4 + Math.floor(rng() * 4);
       for (let g = 0; g < gapWidth; g++) {
         sectors[modSector(gapStart + g)] = 'GAP';
       }
       prevPrimaryGapCenter = modSector(gapStart + Math.floor(gapWidth / 2));
 
-      // Yüksek bölümlerde başlangıç katının uzak tarafına tek bir uyarıcı kor koyulabilir
       if (lvl >= 3) {
         const emberPos = modSector(gapStart + gapWidth + 1);
         if (emberPos !== 11 && emberPos !== 0 && emberPos !== 1) {
@@ -298,17 +265,15 @@ export function generateLevel(levelNumber: number, attemptSalt = 0): GeneratedLe
     } else {
       const prevSectors = floors[i - 1].sectors;
 
-      // Ana boşluk genişliği: ilk bölümlerde 3-4 dilim, ileride 2-3 dilim (asla < 2 değil)
       const wideChance = Math.max(0.18, 0.78 - difficulty * 0.6);
       const gapWidth = rng() < wideChance ? 3 : 2;
 
-      // Kombo fırsatı: bazen (%24-%35) boşluk bir üst katla kısmen veya yakın hizalanır (3'lü geçiş şansı!)
       const comboWindow = rng() < 0.3;
       let shift: number;
       if (comboWindow) {
-        shift = (rng() < 0.5 ? 1 : -1) * (1 + Math.floor(rng() * 2)); // 1-2 dilim yakın kayma
+        shift = (rng() < 0.5 ? 1 : -1) * (1 + Math.floor(rng() * 2));
       } else {
-        shift = (rng() < 0.5 ? 1 : -1) * (3 + Math.floor(rng() * 3)); // 3-5 dilim dönüş gerektiren kayma
+        shift = (rng() < 0.5 ? 1 : -1) * (3 + Math.floor(rng() * 3));
       }
 
       const gapStart = modSector(prevPrimaryGapCenter + shift - Math.floor(gapWidth / 2));
@@ -317,11 +282,9 @@ export function generateLevel(levelNumber: number, attemptSalt = 0): GeneratedLe
       }
       const currentGapCenter = modSector(gapStart + Math.floor(gapWidth / 2));
 
-      // İkincil boşluk şansı (erken bölümlerde daha sık, yüksek bölümlerde daha seyrek)
       const secondGapChance = Math.max(0.15, 0.5 - difficulty * 0.32);
       if (rng() < secondGapChance) {
         const secStart = modSector(gapStart + 6 + Math.floor(rng() * 2));
-        // Mevcut boşlukla birleşip tüm halkayı yok etmesin
         if (
           sectors[modSector(secStart - 1)] !== 'GAP' &&
           sectors[modSector(secStart + 2)] !== 'GAP'
@@ -331,15 +294,11 @@ export function generateLevel(levelNumber: number, attemptSalt = 0): GeneratedLe
         }
       }
 
-      // Kor (EMBER) dilimleri yerleştirme
-      // Bölüm 1'de kat 1'den itibaren az sayıda kor, bölüm yükseldikçe 1..4 kor dilimi
       const maxEmbers = Math.min(4, 1 + Math.floor((lvl + 1) / 2));
       const minEmbers = lvl === 1 ? (i % 2 === 1 ? 1 : 0) : Math.min(2, Math.floor(lvl / 2));
       const targetEmbers =
         minEmbers + Math.floor(rng() * Math.max(1, maxEmbers - minEmbers + 1));
 
-      // Üst katta GAP olmayan aday dilimleri topla (üst boşluğun tam altına asla EMBER koyma!)
-      // Boşluk kenarlarına yakın dilimlere öncelik vermek heyecanı artırır (fazla döndürme cezası)
       const candidates: number[] = [];
       const edgeLeft = modSector(gapStart - 1);
       const edgeRight = modSector(gapStart + gapWidth);
@@ -350,7 +309,6 @@ export function generateLevel(levelNumber: number, attemptSalt = 0): GeneratedLe
         candidates.push(edgeRight);
       }
 
-      // Diğer güvenli adayları karıştırarak ekle
       const others: number[] = [];
       for (let s = 0; s < SECTOR_COUNT; s++) {
         if (
@@ -374,10 +332,8 @@ export function generateLevel(levelNumber: number, attemptSalt = 0): GeneratedLe
       for (const cand of candidates) {
         if (placedEmbers >= targetEmbers) break;
 
-        // Deneme amaçlı EMBER koy, tüm üst GAP inişlerinden güvenli rota kalıyor mu bak!
         sectors[cand] = 'EMBER';
 
-        // Ardışık 3'ten fazla kor bloğu olmasın
         let runLen = 1;
         for (let d = 1; d <= 3; d++) {
           if (sectors[modSector(cand + d)] === 'EMBER') runLen++;
@@ -391,7 +347,7 @@ export function generateLevel(levelNumber: number, attemptSalt = 0): GeneratedLe
         let allEntriesSafe = runLen <= 2 + (lvl >= 5 ? 1 : 0);
         if (allEntriesSafe) {
           for (let s = 0; s < SECTOR_COUNT; s++) {
-            if (prevSectors[s] === 'GAP' && sectors[s] === 'SAFE') {
+            if (prevSectors[s] === 'GAP' && isSafeLike(sectors[s])) {
               if (!hasSafeRouteToPlayableGap(sectors, s)) {
                 allEntriesSafe = false;
                 break;
@@ -403,7 +359,6 @@ export function generateLevel(levelNumber: number, attemptSalt = 0): GeneratedLe
         if (allEntriesSafe) {
           placedEmbers++;
         } else {
-          // Güvenli rotayı kapatıyorsa geri al!
           sectors[cand] = 'SAFE';
         }
       }
@@ -416,23 +371,163 @@ export function generateLevel(levelNumber: number, attemptSalt = 0): GeneratedLe
       y: -i * FLOOR_SPACING,
       sectors,
       slices: [],
+      powerUp: null,
+      crystals: [],
       passed: false
     });
   }
 
-  // Matematiksel oynanabilirlik doğrulaması ve onarımı
   const valid = validateAndRepairFloors(floors);
   if (!valid && attemptSalt < 5) {
     return generateLevel(levelNumber, attemptSalt + 1);
+  }
+
+  // Çatlak İnce Buz (CRACKED) yerleştirme: Kat 1'den itibaren güvenli buzların bir kısmını
+  // 2 kez zıplanınca kırılan ince çatlak buz panellerine dönüştür
+  for (let i = 1; i < floorCount; i++) {
+    if (rng() < 0.62) {
+      const f = floors[i];
+      const safeIndices: number[] = [];
+      for (let s = 0; s < SECTOR_COUNT; s++) {
+        if (f.sectors[s] === 'SAFE') safeIndices.push(s);
+      }
+      if (safeIndices.length >= 3) {
+        const pick = safeIndices[Math.floor(rng() * safeIndices.length)];
+        f.sectors[pick] = 'CRACKED';
+        if (f.sectors[modSector(pick + 1)] === 'SAFE' && rng() < 0.75) {
+          f.sectors[modSector(pick + 1)] = 'CRACKED';
+        }
+      }
+    }
   }
 
   for (const floor of floors) {
     floor.slices = buildContiguousSlices(floor.sectors);
   }
 
+  // 5 Farklı Toplanabilir Gücü dengeli ve çeşitli biçimde katlara dağıt
+  const powerPool: PowerUpType[] = [
+    'AVALANCHE_DRILL',
+    'ICE_SHIELD',
+    'FREEZE_WAVE',
+    'SLOW_TIME',
+    'MAGNET'
+  ];
+  // Bölüm bazlı deterministik karıştırma
+  let poolCursor = Math.floor(rng() * powerPool.length);
+  let nextPowerFloor = 2 + Math.floor(rng() * 2); // 2. veya 3. katta ilk güç mutlaka çıkar
+
+  while (nextPowerFloor <= floorCount - 3) {
+    const targetFloor = floors[nextPowerFloor];
+    const remainingBelow = floorCount - 1 - nextPowerFloor;
+
+    let chosenType = powerPool[poolCursor % powerPool.length];
+    poolCursor++;
+
+    // Son 4 kata gelindiyse Çığ Dalışı veya Dondurucu Dalga yerine Kalkan / Mıknatıs / Buz Zamanı ver
+    if (
+      remainingBelow < 4 &&
+      (chosenType === 'AVALANCHE_DRILL' || chosenType === 'FREEZE_WAVE')
+    ) {
+      chosenType = rng() < 0.5 ? 'ICE_SHIELD' : 'MAGNET';
+    }
+
+    const preferredSafe: number[] = [];
+    const fallbackSafe: number[] = [];
+    for (let s = 0; s < SECTOR_COUNT; s++) {
+      if (targetFloor.sectors[s] === 'SAFE') {
+        fallbackSafe.push(s);
+        if (
+          targetFloor.sectors[modSector(s - 1)] !== 'EMBER' &&
+          targetFloor.sectors[modSector(s + 1)] !== 'EMBER'
+        ) {
+          preferredSafe.push(s);
+        }
+      }
+    }
+
+    const pool = preferredSafe.length > 0 ? preferredSafe : fallbackSafe;
+    if (pool.length > 0) {
+      const chosenSector = pool[Math.floor(rng() * pool.length)];
+      targetFloor.powerUp = {
+        type: chosenType,
+        sector: chosenSector,
+        drillFloors: rng() < 0.5 ? 5 : 6,
+        collected: false
+      };
+    }
+
+    nextPowerFloor += 4 + Math.floor(rng() * 3); // Her 4..6 katta bir yeni güç!
+  }
+
+  // Toplanabilir Kutup Kristalleri (boşluklarda veya güvenli dilim üstlerinde)
+  let nextCrystalId = 1;
+  for (let i = 1; i < floorCount; i++) {
+    const f = floors[i];
+    if (rng() < 0.58) {
+      // Boşluk içindeki kristaller (geçerken ödül!) veya güvenli dilim üstü kristaller
+      const candidateSectors: number[] = [];
+      for (let s = 0; s < SECTOR_COUNT; s++) {
+        if (f.sectors[s] !== 'EMBER' && f.powerUp?.sector !== s) {
+          candidateSectors.push(s);
+        }
+      }
+      if (candidateSectors.length > 0) {
+        const sec = candidateSectors[Math.floor(rng() * candidateSectors.length)];
+        const inGap = f.sectors[sec] === 'GAP';
+        const crystalsOnFloor: FloorCrystal[] = [
+          {
+            id: nextCrystalId++,
+            sector: sec,
+            yOffset: inGap ? 0.16 : 0.48,
+            collected: false
+          }
+        ];
+        // Bazen yan dilime ikinci bir kristal daha diz
+        const adj = modSector(sec + 1);
+        if (
+          rng() < 0.35 &&
+          f.sectors[adj] !== 'EMBER' &&
+          f.powerUp?.sector !== adj
+        ) {
+          crystalsOnFloor.push({
+            id: nextCrystalId++,
+            sector: adj,
+            yOffset: f.sectors[adj] === 'GAP' ? 0.16 : 0.48,
+            collected: false
+          });
+        }
+        f.crystals = crystalsOnFloor;
+      }
+    }
+  }
+
+  const finishY = -floorCount * FLOOR_SPACING;
+  const multiplierRings: MultiplierRingData[] = [
+    {
+      multiplier: 2,
+      y: finishY,
+      breakable: true,
+      broken: false
+    },
+    {
+      multiplier: 3,
+      y: finishY - MULTIPLIER_RING_SPACING,
+      breakable: true,
+      broken: false
+    },
+    {
+      multiplier: 5,
+      y: finishY - MULTIPLIER_RING_SPACING * 2,
+      breakable: false,
+      broken: false
+    }
+  ];
+
   return {
     levelNumber: lvl,
     floors,
-    finishY: -floorCount * FLOOR_SPACING
+    finishY,
+    multiplierRings
   };
 }

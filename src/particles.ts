@@ -32,13 +32,9 @@ interface FlyingSlice {
   maxLife: number;
 }
 
-const MAX_PARTICLES = 220;
+const MAX_PARTICLES = 240;
 const AMBIENT_SNOW_COUNT = 75;
 
-/**
- * Tekil InstancedMesh tabanlı parçacık sistemi + kırılan halka parçaları yöneticisi.
- * Mobil tarayıcıda 60 FPS için çalışma zamanında GC tahsisi yapmaz.
- */
 export class ParticleSystem {
   private instanced: THREE.InstancedMesh;
   private slots: ParticleSlot[] = [];
@@ -47,7 +43,13 @@ export class ParticleSystem {
 
   private flyingSlices: FlyingSlice[] = [];
   private snowInstanced: THREE.InstancedMesh;
-  private snowOffsets: { x: number; y: number; z: number; speed: number; sway: number }[] = [];
+  private snowOffsets: {
+    x: number;
+    y: number;
+    z: number;
+    speed: number;
+    sway: number;
+  }[] = [];
 
   private scene: THREE.Scene;
 
@@ -90,7 +92,6 @@ export class ParticleSystem {
     }
     this.scene.add(this.instanced);
 
-    // Arka plan süzülen kutup kar kristalleri
     const snowGeo = new THREE.OctahedronGeometry(0.055, 0);
     const snowMat = new THREE.MeshBasicMaterial({
       color: new THREE.Color('#bae6fd'),
@@ -158,27 +159,38 @@ export class ParticleSystem {
     }
   }
 
-  public emitTrail(pos: THREE.Vector3, charged: boolean): void {
+  public emitTrail(
+    pos: THREE.Vector3,
+    mode: 'normal' | 'charged' | 'drill',
+    skinTrailHex = '#e0f7ff'
+  ): void {
     const slot = this.slots[this.cursor];
     this.cursor = (this.cursor + 1) % MAX_PARTICLES;
 
+    const powered = mode !== 'normal';
     slot.active = true;
-    slot.x = pos.x + (Math.random() - 0.5) * 0.14;
+    slot.x = pos.x + (Math.random() - 0.5) * (mode === 'drill' ? 0.22 : 0.14);
     slot.y = pos.y + 0.08;
-    slot.z = pos.z + (Math.random() - 0.5) * 0.14;
-    slot.vx = (Math.random() - 0.5) * 0.6;
-    slot.vy = 0.8 + Math.random() * 0.9;
-    slot.vz = (Math.random() - 0.5) * 0.6;
+    slot.z = pos.z + (Math.random() - 0.5) * (mode === 'drill' ? 0.22 : 0.14);
+    slot.vx = (Math.random() - 0.5) * (mode === 'drill' ? 1.4 : 0.6);
+    slot.vy = 0.8 + Math.random() * (mode === 'drill' ? 1.6 : 0.9);
+    slot.vz = (Math.random() - 0.5) * (mode === 'drill' ? 1.4 : 0.6);
     slot.rx = Math.random() * 3;
     slot.ry = Math.random() * 3;
     slot.rz = 0;
-    slot.vrx = 4;
-    slot.vry = 4;
-    slot.scale = charged ? 1.05 : 0.55;
-    slot.maxLife = charged ? 0.28 : 0.18;
+    slot.vrx = 5;
+    slot.vry = 5;
+    slot.scale = mode === 'drill' ? 1.35 : powered ? 1.05 : 0.62;
+    slot.maxLife = mode === 'drill' ? 0.34 : powered ? 0.28 : 0.2;
     slot.life = slot.maxLife;
     slot.gravity = 0;
-    slot.color.set(charged ? (Math.random() < 0.5 ? '#2df8c5' : '#38bdf8') : '#e0f7ff');
+    if (mode === 'drill') {
+      slot.color.set(Math.random() < 0.55 ? '#fde047' : '#2df8c5');
+    } else if (mode === 'charged') {
+      slot.color.set(Math.random() < 0.5 ? '#2df8c5' : '#38bdf8');
+    } else {
+      slot.color.set(skinTrailHex);
+    }
 
     this.instanced.setColorAt(
       (this.cursor - 1 + MAX_PARTICLES) % MAX_PARTICLES,
@@ -190,8 +202,38 @@ export class ParticleSystem {
   }
 
   /**
-   * Bir kat geçildiğinde veya kırıldığında halka parçalarını dışarı doğru fırlatır.
+   * Tek bir çatlak ince buz dilimi 2. sekmede kırıldığında o dilimi dışa fırlatır.
    */
+  public launchSingleSlice(mesh: THREE.Mesh, towerRotationY: number): void {
+    const midLocalAngle = (mesh.userData.midAngle as number) ?? 0;
+    const worldAngle = midLocalAngle + towerRotationY;
+
+    const worldPos = new THREE.Vector3();
+    mesh.getWorldPosition(worldPos);
+    const worldQuat = new THREE.Quaternion();
+    mesh.getWorldQuaternion(worldQuat);
+
+    if (mesh.parent) {
+      mesh.parent.remove(mesh);
+    }
+    mesh.position.copy(worldPos);
+    mesh.quaternion.copy(worldQuat);
+    this.scene.add(mesh);
+
+    const radialSpeed = 4.6 + Math.random() * 2.2;
+    this.flyingSlices.push({
+      mesh,
+      vx: Math.sin(worldAngle) * radialSpeed,
+      vy: 1.8 + Math.random() * 1.4,
+      vz: Math.cos(worldAngle) * radialSpeed,
+      vrx: (Math.random() - 0.5) * 8,
+      vry: (Math.random() - 0.5) * 4,
+      vrz: (Math.random() - 0.5) * 8,
+      life: 0.56,
+      maxLife: 0.56
+    });
+  }
+
   public launchFloorSlices(
     floorGroup: THREE.Group,
     towerRotationY: number,
@@ -199,9 +241,16 @@ export class ParticleSystem {
   ): void {
     const children = [...floorGroup.children];
     for (const child of children) {
-      if (!(child instanceof THREE.Mesh)) continue;
-      // Buz izi çıkartmalarını (decal) atla, yalnızca ana dilimleri fırlat
-      if (child.userData.isDecal) {
+      if (
+        child.userData.isPowerUp ||
+        child.userData.isDecal ||
+        child.userData.isCrystal ||
+        child.userData.isDecoration
+      ) {
+        floorGroup.remove(child);
+        continue;
+      }
+      if (!(child instanceof THREE.Mesh)) {
         floorGroup.remove(child);
         continue;
       }
@@ -248,7 +297,6 @@ export class ParticleSystem {
   }
 
   public update(dt: number, elapsed: number, cameraY: number): void {
-    // 1. Kristal/kor parçacıkları
     let dirty = false;
     for (let i = 0; i < MAX_PARTICLES; i++) {
       const s = this.slots[i];
@@ -282,7 +330,6 @@ export class ParticleSystem {
       this.instanced.instanceMatrix.needsUpdate = true;
     }
 
-    // 2. Kırılıp uçan halka dilimleri
     for (let i = this.flyingSlices.length - 1; i >= 0; i--) {
       const fs = this.flyingSlices[i];
       fs.life -= dt;
@@ -302,10 +349,9 @@ export class ParticleSystem {
       fs.mesh.scale.setScalar(scale);
     }
 
-    // 3. Atmosferik kar kristalleri (kamera çevresinde sonsuz döngü)
     for (let i = 0; i < AMBIENT_SNOW_COUNT; i++) {
       const sn = this.snowOffsets[i];
-      let relY = ((sn.y - elapsed * sn.speed) % 22);
+      let relY = (sn.y - elapsed * sn.speed) % 22;
       if (relY < -11) relY += 22;
       if (relY > 11) relY -= 22;
 

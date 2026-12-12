@@ -23,24 +23,38 @@
               <span id="hud-level" class="hud-value">1</span>
             </div>
 
-            <button
-              id="btn-sound"
-              class="icon-btn"
-              type="button"
-              aria-label="Sesi Aç veya Kapat"
-              title="Ses"
-            >
-              <svg id="icon-sound-on" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
-                <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
-                <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
-              </svg>
-              <svg id="icon-sound-off" class="hidden" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
-                <line x1="23" y1="9" x2="17" y2="15"></line>
-                <line x1="17" y1="9" x2="23" y2="15"></line>
-              </svg>
-            </button>
+            <div class="hud-actions">
+              <button
+                id="btn-shop"
+                class="crystal-shop-btn"
+                type="button"
+                aria-label="Küre Görünümleri Mağazası"
+                title="Küre Görünümleri"
+              >
+                <span class="crystal-icon">◆</span>
+                <span id="hud-crystals" class="crystal-count">0</span>
+                <span class="shop-btn-label">Küreler</span>
+              </button>
+
+              <button
+                id="btn-sound"
+                class="icon-btn"
+                type="button"
+                aria-label="Sesi Aç veya Kapat"
+                title="Ses"
+              >
+                <svg id="icon-sound-on" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                  <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+                  <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+                  <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+                </svg>
+                <svg id="icon-sound-off" class="hidden" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                  <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+                  <line x1="23" y1="9" x2="17" y2="15"></line>
+                  <line x1="17" y1="9" x2="23" y2="15"></line>
+                </svg>
+              </button>
+            </div>
 
             <div class="hud-card hud-card-right">
               <span class="hud-label">EN YÜKSEK</span>
@@ -54,6 +68,17 @@
               <div id="progress-fill" class="progress-fill"></div>
             </div>
             <span id="progress-next" class="progress-badge progress-badge-next">2</span>
+          </div>
+
+          <div class="descent-row">
+            <div id="descent-pill" class="descent-pill" aria-label="İnilen Kat Sayısı">
+              <span class="descent-label">İNİLEN KAT</span>
+              <span id="hud-floors" class="descent-value">0 / 15</span>
+            </div>
+            <div id="drill-badge" class="effect-pill pill-drill hidden">ÇIĞ DALIŞI · 6 KAT</div>
+            <div id="shield-badge" class="effect-pill pill-shield hidden">KALKAN AKTİF</div>
+            <div id="slow-badge" class="effect-pill pill-slow hidden">BUZ ZAMANI · 5.0s</div>
+            <div id="magnet-badge" class="effect-pill pill-magnet hidden">MIKNATIS · 8.0s</div>
           </div>
 
           <div class="score-center">
@@ -78,6 +103,31 @@
         </footer>
       </div>
 
+      <!-- Küre Görünümleri Mağazası -->
+      <div id="shop-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+        <div class="modal-card modal-aurora shop-card">
+          <div class="shop-header">
+            <div>
+              <div class="modal-tag tag-aurora">KUTUP KOLEKSİYONU</div>
+              <h1 class="modal-title shop-title">Küre Görünümleri</h1>
+            </div>
+            <div class="shop-balance">
+              <span class="crystal-icon">◆</span>
+              <span id="shop-crystals">0</span>
+            </div>
+          </div>
+          <p class="modal-subtitle shop-sub">
+            Kuyudan topladığın kutup kristalleriyle yeni küreler aç.
+          </p>
+
+          <div id="shop-list" class="shop-list"></div>
+
+          <button id="btn-close-shop" class="primary-btn btn-aurora" type="button">
+            Oyuna Dön
+          </button>
+        </div>
+      </div>
+
       <!-- Oyun Bitti / Tekrar Oyna Ekranı -->
       <div id="gameover-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
         <div class="modal-card modal-danger">
@@ -87,7 +137,7 @@
 
           <div id="gameover-record" class="record-banner hidden">YENİ EN YÜKSEK SKOR!</div>
 
-          <div class="stats-grid">
+          <div class="stats-grid stats-grid-4">
             <div class="stat-box">
               <span class="stat-label">SKOR</span>
               <span id="go-score" class="stat-val">0</span>
@@ -95,6 +145,10 @@
             <div class="stat-box">
               <span class="stat-label">EN YÜKSEK</span>
               <span id="go-best" class="stat-val">0</span>
+            </div>
+            <div class="stat-box">
+              <span class="stat-label">İNİLEN KAT</span>
+              <span id="go-floors" class="stat-val">0</span>
             </div>
             <div class="stat-box">
               <span class="stat-label">BÖLÜM</span>
@@ -113,12 +167,16 @@
         <div class="modal-card modal-aurora">
           <div class="modal-tag tag-aurora">BUZ KUYUSU AŞILDI</div>
           <h1 id="lc-title" class="modal-title">Bölüm 1 Tamamlandı!</h1>
-          <p class="modal-subtitle">Sonraki kuyu daha derin ve daha sıcak korlarla dolu.</p>
+          <div id="lc-mult-banner" class="record-banner">2x ÇARPAN ÖDÜLÜ!</div>
 
-          <div class="stats-grid stats-grid-2">
+          <div class="stats-grid">
             <div class="stat-box">
               <span class="stat-label">TOPLAM SKOR</span>
               <span id="lc-score" class="stat-val">0</span>
+            </div>
+            <div class="stat-box">
+              <span class="stat-label">İNİLEN KAT</span>
+              <span id="lc-floors" class="stat-val">0</span>
             </div>
             <div class="stat-box">
               <span class="stat-label">EN YÜKSEK</span>
