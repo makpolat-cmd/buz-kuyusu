@@ -1,3 +1,5 @@
+import { BonusMultiplier, StreakForm } from './types';
+
 /**
  * Sıfır harici dosya kullanan, Web Audio API tabanlı özgün buz/kutup ses sentezleyici.
  */
@@ -61,7 +63,6 @@ export class SoundEngine {
     osc.stop(now + 0.095);
   }
 
-  /** Çatlak ince buzda 1. zıplamada çatırdama sesi */
   public playIceCrack(): void {
     const ctx = this.ensureReady();
     if (!ctx) return;
@@ -83,28 +84,60 @@ export class SoundEngine {
     osc.stop(now + 0.1);
   }
 
+  /** Seri arttıkça 18 yarı tona kadar yükselen dopamin düşüş çanı */
   public playPassFloor(streak: number): void {
     const ctx = this.ensureReady();
     if (!ctx) return;
 
     const now = ctx.currentTime;
-    const semitone = Math.min(streak, 10);
-    const freq = 440 * Math.pow(2, semitone / 12);
+    const semitone = Math.min(streak, 18);
+    const freq = 392 * Math.pow(2, semitone / 12);
 
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
 
-    osc.type = 'sine';
+    osc.type = streak >= 15 ? 'triangle' : 'sine';
     osc.frequency.setValueAtTime(freq, now);
-    osc.frequency.exponentialRampToValueAtTime(freq * 1.25, now + 0.11);
+    osc.frequency.exponentialRampToValueAtTime(freq * 1.28, now + 0.11);
 
-    gain.gain.setValueAtTime(0.15, now);
+    gain.gain.setValueAtTime(0.16, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
 
     osc.connect(gain);
     gain.connect(ctx.destination);
     osc.start(now);
     osc.stop(now + 0.135);
+  }
+
+  /** Küre 3. kat, 8. kat ve 15. katta yeni forma evrimleştiğinde çalan güç patlaması */
+  public playFormEvolution(form: Exclude<StreakForm, 0>): void {
+    const ctx = this.ensureReady();
+    if (!ctx) return;
+
+    const chord =
+      form === 1
+        ? [523.25, 659.25]
+        : form === 2
+          ? [587.33, 880.0, 1174.66]
+          : [523.25, 783.99, 1046.5, 1567.98];
+
+    chord.forEach((freq, idx) => {
+      const t = ctx.currentTime + idx * 0.04;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = form === 3 ? 'sawtooth' : 'triangle';
+      osc.frequency.setValueAtTime(freq, t);
+      osc.frequency.exponentialRampToValueAtTime(freq * 1.12, t + 0.22);
+
+      const peak = form === 3 ? 0.16 : 0.18;
+      gain.gain.setValueAtTime(peak, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.24);
+
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.25);
+    });
   }
 
   public playSmashFloor(): void {
@@ -171,7 +204,6 @@ export class SoundEngine {
     osc.stop(now + 0.35);
   }
 
-  /** Buzul Kalkanı kor dilimini bloke edip dondurduğunda çalan kristal kalkan sesi */
   public playShieldSave(): void {
     const ctx = this.ensureReady();
     if (!ctx) return;
@@ -195,7 +227,6 @@ export class SoundEngine {
     }
   }
 
-  /** Dondurucu Dalga alt katlardaki korları dondurduğunda buz rüzgarı + çan sesi */
   public playFreezeWave(): void {
     const ctx = this.ensureReady();
     if (!ctx) return;
@@ -216,7 +247,6 @@ export class SoundEngine {
     });
   }
 
-  /** Kutup Kristali toplandığında ince parlak çınlama */
   public playCrystalCollect(): void {
     const ctx = this.ensureReady();
     if (!ctx) return;
@@ -259,20 +289,75 @@ export class SoundEngine {
     osc.stop(now + 0.26);
   }
 
-  /** Çarpan halkası (2x, 3x, 5x) ile bölüm tamamlandığında kutlama akoru */
-  public playLevelComplete(multiplier: 2 | 3 | 5 = 2): void {
+  /** Bitiş çizgisi geçilip Bonus Etabına girildiğinde çalan parlak geçiş akoru */
+  public playFinishLineCross(): void {
     const ctx = this.ensureReady();
     if (!ctx) return;
 
-    const notes =
-      multiplier === 5
-        ? [523.25, 659.25, 783.99, 1046.5, 1318.5, 1567.98]
-        : multiplier === 3
-          ? [523.25, 659.25, 783.99, 1046.5, 1318.5]
-          : [523.25, 659.25, 783.99, 1046.5];
+    const notes = [523.25, 659.25, 783.99];
+    notes.forEach((freq, idx) => {
+      const t = ctx.currentTime + idx * 0.05;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, t);
+      gain.gain.setValueAtTime(0.18, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.28);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.3);
+    });
+  }
+
+  /** Bitiş sonrası 2x..20x Final Kulesi katmanlarından biri geçildiğinde yükselen ödül sesi */
+  public playBonusLayerPass(multiplier: number): void {
+    const ctx = this.ensureReady();
+    if (!ctx) return;
+
+    const semitones = Math.min(25, (multiplier - 2) * 1.28);
+    const base = 440 * Math.pow(2, semitones / 12);
+    for (const [ratio, delay] of [
+      [1, 0],
+      [1.25, 0.042],
+      [1.5, 0.084]
+    ] as const) {
+      const t = ctx.currentTime + delay;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(base * ratio, t);
+      gain.gain.setValueAtTime(0.2, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.24);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.25);
+    }
+  }
+
+  public playLevelComplete(multiplier: BonusMultiplier = 1): void {
+    const ctx = this.ensureReady();
+    if (!ctx) return;
+
+    const allNotes = [
+      523.25,
+      659.25,
+      783.99,
+      1046.5,
+      1318.5,
+      1567.98,
+      2093.0,
+      2637.02
+    ];
+    const count = Math.min(
+      allNotes.length,
+      4 + Math.floor(multiplier / 3)
+    );
+    const notes = allNotes.slice(0, count);
 
     notes.forEach((freq, idx) => {
-      const start = ctx.currentTime + idx * 0.065;
+      const start = ctx.currentTime + idx * 0.06;
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
 
@@ -288,5 +373,50 @@ export class SoundEngine {
       osc.start(start);
       osc.stop(start + 0.46);
     });
+  }
+
+  /** Bölüm sonu puanı yavaşça çarpılırken her sayaç adımında çalan kristal tık sesi */
+  public playTallyTick(progress: number): void {
+    const ctx = this.ensureReady();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+
+    const freq = 520 + progress * 560;
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(freq, now);
+
+    gain.gain.setValueAtTime(0.09, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.045);
+
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.05);
+  }
+
+  /** Çarpan hesaplaması tamamlanıp Final Puan kilitlendiğinde çalan parlak onay sesi */
+  public playTallyFinish(): void {
+    const ctx = this.ensureReady();
+    if (!ctx) return;
+
+    for (const [freq, delay] of [
+      [1046.5, 0],
+      [1567.98, 0.055]
+    ] as const) {
+      const t = ctx.currentTime + delay;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, t);
+      gain.gain.setValueAtTime(0.18, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.3);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.32);
+    }
   }
 }

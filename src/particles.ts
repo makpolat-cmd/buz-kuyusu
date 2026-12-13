@@ -161,41 +161,72 @@ export class ParticleSystem {
 
   public emitTrail(
     pos: THREE.Vector3,
-    mode: 'normal' | 'charged' | 'drill',
+    mode: 'normal' | 'form1' | 'form2' | 'form3' | 'drill',
     skinTrailHex = '#e0f7ff'
   ): void {
-    const slot = this.slots[this.cursor];
-    this.cursor = (this.cursor + 1) % MAX_PARTICLES;
+    const count = mode === 'form3' || mode === 'drill' ? 2 : 1;
+    for (let c = 0; c < count; c++) {
+      const slot = this.slots[this.cursor];
+      this.cursor = (this.cursor + 1) % MAX_PARTICLES;
 
-    const powered = mode !== 'normal';
-    slot.active = true;
-    slot.x = pos.x + (Math.random() - 0.5) * (mode === 'drill' ? 0.22 : 0.14);
-    slot.y = pos.y + 0.08;
-    slot.z = pos.z + (Math.random() - 0.5) * (mode === 'drill' ? 0.22 : 0.14);
-    slot.vx = (Math.random() - 0.5) * (mode === 'drill' ? 1.4 : 0.6);
-    slot.vy = 0.8 + Math.random() * (mode === 'drill' ? 1.6 : 0.9);
-    slot.vz = (Math.random() - 0.5) * (mode === 'drill' ? 1.4 : 0.6);
-    slot.rx = Math.random() * 3;
-    slot.ry = Math.random() * 3;
-    slot.rz = 0;
-    slot.vrx = 5;
-    slot.vry = 5;
-    slot.scale = mode === 'drill' ? 1.35 : powered ? 1.05 : 0.62;
-    slot.maxLife = mode === 'drill' ? 0.34 : powered ? 0.28 : 0.2;
-    slot.life = slot.maxLife;
-    slot.gravity = 0;
-    if (mode === 'drill') {
-      slot.color.set(Math.random() < 0.55 ? '#fde047' : '#2df8c5');
-    } else if (mode === 'charged') {
-      slot.color.set(Math.random() < 0.5 ? '#2df8c5' : '#38bdf8');
-    } else {
-      slot.color.set(skinTrailHex);
+      const spread =
+        mode === 'form3' || mode === 'drill'
+          ? 0.28
+          : mode === 'form2'
+            ? 0.22
+            : 0.14;
+
+      slot.active = true;
+      slot.x = pos.x + (Math.random() - 0.5) * spread;
+      slot.y = pos.y + 0.08 + Math.random() * 0.12;
+      slot.z = pos.z + (Math.random() - 0.5) * spread;
+      slot.vx = (Math.random() - 0.5) * (mode === 'normal' ? 0.6 : 1.7);
+      slot.vy = 0.9 + Math.random() * (mode === 'form3' ? 2.4 : 1.4);
+      slot.vz = (Math.random() - 0.5) * (mode === 'normal' ? 0.6 : 1.7);
+      slot.rx = Math.random() * 3;
+      slot.ry = Math.random() * 3;
+      slot.rz = 0;
+      slot.vrx = 6;
+      slot.vry = 6;
+      slot.scale =
+        mode === 'form3'
+          ? 1.55
+          : mode === 'drill'
+            ? 1.38
+            : mode === 'form2'
+              ? 1.25
+              : mode === 'form1'
+                ? 1.02
+                : 0.62;
+      slot.maxLife =
+        mode === 'form3'
+          ? 0.38
+          : mode === 'form2' || mode === 'drill'
+            ? 0.32
+            : mode === 'form1'
+              ? 0.27
+              : 0.2;
+      slot.life = slot.maxLife;
+      slot.gravity = 0;
+
+      if (mode === 'form3') {
+        const r = Math.random();
+        slot.color.set(r < 0.45 ? '#fde047' : r < 0.8 ? '#ff5e1a' : '#ffffff');
+      } else if (mode === 'form2') {
+        slot.color.set(Math.random() < 0.55 ? '#e879f9' : '#818cf8');
+      } else if (mode === 'form1') {
+        slot.color.set(Math.random() < 0.5 ? '#2df8c5' : '#38bdf8');
+      } else if (mode === 'drill') {
+        slot.color.set(Math.random() < 0.55 ? '#fde047' : '#2df8c5');
+      } else {
+        slot.color.set(skinTrailHex);
+      }
+
+      this.instanced.setColorAt(
+        (this.cursor - 1 + MAX_PARTICLES) % MAX_PARTICLES,
+        slot.color
+      );
     }
-
-    this.instanced.setColorAt(
-      (this.cursor - 1 + MAX_PARTICLES) % MAX_PARTICLES,
-      slot.color
-    );
     if (this.instanced.instanceColor) {
       this.instanced.instanceColor.needsUpdate = true;
     }

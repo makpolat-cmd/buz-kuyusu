@@ -43,15 +43,28 @@
                 aria-label="Sesi Aç veya Kapat"
                 title="Ses"
               >
-                <svg id="icon-sound-on" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <svg id="icon-sound-on" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
                   <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
                   <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
                   <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
                 </svg>
-                <svg id="icon-sound-off" class="hidden" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <svg id="icon-sound-off" class="hidden" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
                   <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
                   <line x1="23" y1="9" x2="17" y2="15"></line>
                   <line x1="17" y1="9" x2="23" y2="15"></line>
+                </svg>
+              </button>
+
+              <button
+                id="btn-pause"
+                class="icon-btn"
+                type="button"
+                aria-label="Oyunu Durdur"
+                title="Durdur"
+              >
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor">
+                  <rect x="6" y="4" width="4" height="16" rx="1.4"></rect>
+                  <rect x="14" y="4" width="4" height="16" rx="1.4"></rect>
                 </svg>
               </button>
             </div>
@@ -75,6 +88,7 @@
               <span class="descent-label">İNİLEN KAT</span>
               <span id="hud-floors" class="descent-value">0 / 15</span>
             </div>
+            <div id="bonus-stage-badge" class="effect-pill pill-bonus hidden">BONUS ETABI · 1x</div>
             <div id="drill-badge" class="effect-pill pill-drill hidden">ÇIĞ DALIŞI · 6 KAT</div>
             <div id="shield-badge" class="effect-pill pill-shield hidden">KALKAN AKTİF</div>
             <div id="slow-badge" class="effect-pill pill-slow hidden">BUZ ZAMANI · 5.0s</div>
@@ -101,6 +115,24 @@
             <span class="drag-arrows">›</span>
           </div>
         </footer>
+      </div>
+
+      <!-- Duraklatıldı Ekranı -->
+      <div id="pause-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+        <div class="modal-card modal-aurora">
+          <div class="modal-tag tag-aurora">DURAKLATILDI</div>
+          <h1 class="modal-title">Oyun Durduruldu</h1>
+          <p class="modal-subtitle">Kaldığın yerden devam edebilir veya bölümü yenileyebilirsin.</p>
+
+          <div class="pause-actions">
+            <button id="btn-resume" class="primary-btn btn-aurora" type="button">
+              Devam Et
+            </button>
+            <button id="btn-pause-restart" class="secondary-btn" type="button">
+              Bölümü Baştan Başlat
+            </button>
+          </div>
+        </div>
       </div>
 
       <!-- Küre Görünümleri Mağazası -->
@@ -167,7 +199,27 @@
         <div class="modal-card modal-aurora">
           <div class="modal-tag tag-aurora">BUZ KUYUSU AŞILDI</div>
           <h1 id="lc-title" class="modal-title">Bölüm 1 Tamamlandı!</h1>
-          <div id="lc-mult-banner" class="record-banner">2x ÇARPAN ÖDÜLÜ!</div>
+          <div id="lc-crystal-banner" class="record-banner">+8 ◆ Kutup Kristali Kazanıldı</div>
+
+          <!-- Adım Adım Temel Skor -> Çarpan -> Final Puan Hesaplama Panosu -->
+          <div class="tally-board">
+            <div class="tally-row">
+              <span class="tally-label">TEMEL SKOR</span>
+              <span id="lc-base-score" class="tally-num">0</span>
+            </div>
+            <div id="lc-mult-row" class="tally-row tally-mult-row">
+              <span class="tally-label">BONUS ÇARPANI</span>
+              <span id="lc-mult-badge" class="tally-mult-pill">×1</span>
+            </div>
+            <div class="tally-divider"></div>
+            <div id="lc-final-row" class="tally-final-box">
+              <div class="tally-final-top">
+                <span class="tally-final-label">FİNAL PUAN</span>
+                <span id="lc-formula" class="tally-formula">0 × 1</span>
+              </div>
+              <div id="lc-final-score" class="tally-final-num">0</div>
+            </div>
+          </div>
 
           <div class="stats-grid">
             <div class="stat-box">

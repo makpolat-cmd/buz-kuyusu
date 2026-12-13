@@ -95,8 +95,8 @@ body {
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
   border-radius: 14px;
-  padding: 5px 12px;
-  min-width: 82px;
+  padding: 5px 10px;
+  min-width: 74px;
   display: flex;
   flex-direction: column;
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
@@ -170,8 +170,8 @@ body {
 
 .icon-btn {
   pointer-events: auto;
-  width: 40px;
-  height: 40px;
+  width: 38px;
+  height: 38px;
   border-radius: 50%;
   border: 1px solid var(--glass-border);
   background: var(--glass-bg);
@@ -314,6 +314,14 @@ body {
   box-shadow: 0 0 14px rgba(244, 114, 182, 0.45);
 }
 
+.pill-bonus {
+  background: linear-gradient(135deg, #10b981, #facc15);
+  border: 1px solid #fef08a;
+  color: #041322;
+  box-shadow: 0 0 18px rgba(250, 204, 21, 0.65);
+  animation: pulseAurora 0.45s infinite alternate ease-in-out;
+}
+
 .score-center {
   display: flex;
   flex-direction: column;
@@ -374,10 +382,10 @@ body {
 }
 
 .streak-meter.charged {
-  background: rgba(14, 62, 77, 0.82);
+  background: rgba(14, 62, 77, 0.85);
   border-color: var(--aurora-green);
   box-shadow: 0 0 18px rgba(45, 248, 197, 0.5);
-  animation: pulseAurora 0.65s infinite alternate ease-in-out;
+  animation: pulseAurora 0.6s infinite alternate ease-in-out;
 }
 
 .streak-meter.charged .streak-pip {
@@ -389,6 +397,44 @@ body {
 .streak-meter.charged .streak-text {
   color: #ffffff;
   text-shadow: 0 0 10px var(--aurora-green);
+}
+
+/* 2. Form (8+ kat): Fırtına Küresi - Elektrik Moru/Pembe */
+.streak-meter.form-2 {
+  background: rgba(76, 20, 122, 0.88);
+  border-color: #e879f9;
+  box-shadow: 0 0 22px rgba(232, 121, 249, 0.68);
+  animation: pulseAurora 0.45s infinite alternate ease-in-out;
+}
+
+.streak-meter.form-2 .streak-pip {
+  background: #e879f9;
+  border-color: #ffffff;
+  box-shadow: 0 0 12px #e879f9;
+}
+
+.streak-meter.form-2 .streak-text {
+  color: #fdf4ff;
+  text-shadow: 0 0 12px #e879f9;
+}
+
+/* 3. Form (15+ kat): Süpernova Meteoru - Altın/Kızıl Güneş */
+.streak-meter.form-3 {
+  background: linear-gradient(135deg, rgba(180, 83, 9, 0.92), rgba(220, 38, 38, 0.92));
+  border-color: #fde047;
+  box-shadow: 0 0 26px rgba(253, 224, 71, 0.85);
+  animation: pulseAurora 0.34s infinite alternate ease-in-out;
+}
+
+.streak-meter.form-3 .streak-pip {
+  background: #fde047;
+  border-color: #ffffff;
+  box-shadow: 0 0 14px #fde047;
+}
+
+.streak-meter.form-3 .streak-text {
+  color: #fef9c3;
+  text-shadow: 0 0 14px #fde047;
 }
 
 @keyframes pulseAurora {
@@ -431,6 +477,22 @@ body {
   text-shadow:
     0 4px 14px rgba(0, 0, 0, 0.9),
     0 0 22px rgba(45, 248, 197, 0.9);
+}
+
+.floating-popup.form2 {
+  font-size: 27px;
+  color: #f0abfc;
+  text-shadow:
+    0 4px 14px rgba(0, 0, 0, 0.92),
+    0 0 24px rgba(217, 70, 239, 0.95);
+}
+
+.floating-popup.form3 {
+  font-size: 30px;
+  color: #fde047;
+  text-shadow:
+    0 4px 16px rgba(0, 0, 0, 0.95),
+    0 0 28px rgba(251, 146, 60, 1);
 }
 
 @keyframes floatUpFade {
@@ -582,15 +644,149 @@ body {
 }
 
 .record-banner {
-  margin-bottom: 14px;
-  padding: 6px 12px;
+  margin-bottom: 12px;
+  padding: 5px 12px;
   border-radius: 10px;
   background: linear-gradient(90deg, rgba(45, 248, 197, 0.2), rgba(56, 189, 248, 0.2));
   border: 1px solid rgba(45, 248, 197, 0.55);
   color: var(--aurora-green);
   font-size: 12px;
   font-weight: 800;
-  letter-spacing: 0.07em;
+  letter-spacing: 0.06em;
+}
+
+/* Bölüm Sonu Temel Skor -> Çarpan -> Final Puan Hesaplama Panosu */
+.tally-board {
+  background: rgba(4, 11, 27, 0.78);
+  border: 1px solid rgba(125, 211, 252, 0.26);
+  border-radius: 18px;
+  padding: 13px 15px;
+  margin-bottom: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.tally-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.tally-label {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #93c5fd;
+}
+
+.tally-num {
+  font-size: 20px;
+  font-weight: 900;
+  color: #f0f9ff;
+  font-variant-numeric: tabular-nums;
+}
+
+.tally-mult-row {
+  transition: transform 0.22s ease;
+}
+
+.tally-mult-row.calculating {
+  transform: scale(1.04);
+}
+
+.tally-mult-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 3px 12px;
+  border-radius: 999px;
+  background: rgba(56, 189, 248, 0.2);
+  border: 1px solid rgba(125, 211, 252, 0.55);
+  color: #7dd3fc;
+  font-size: 16px;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  transition: all 0.25s ease;
+}
+
+.tally-mult-row.calculating .tally-mult-pill {
+  background: linear-gradient(135deg, #f59e0b, #fde047);
+  border-color: #fef9c3;
+  color: #091326;
+  box-shadow: 0 0 18px rgba(253, 224, 71, 0.75);
+}
+
+.tally-divider {
+  height: 1px;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    rgba(125, 211, 252, 0.35),
+    transparent
+  );
+  margin: 2px 0;
+}
+
+.tally-final-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 6px 10px 4px;
+  border-radius: 12px;
+  background: rgba(15, 38, 74, 0.42);
+  border: 1px solid transparent;
+  transition: all 0.25s ease;
+}
+
+.tally-final-box.done-pop {
+  background: rgba(20, 68, 86, 0.62);
+  border-color: rgba(45, 248, 197, 0.65);
+  box-shadow: 0 0 22px rgba(45, 248, 197, 0.32);
+  animation: finalScorePop 0.36s cubic-bezier(0.2, 0.9, 0.3, 1);
+}
+
+@keyframes finalScorePop {
+  0% {
+    transform: scale(0.96);
+  }
+  55% {
+    transform: scale(1.08);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.tally-final-top {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 2px;
+}
+
+.tally-final-label {
+  font-size: 10.5px;
+  font-weight: 900;
+  letter-spacing: 0.09em;
+  color: var(--aurora-green);
+}
+
+.tally-formula {
+  font-size: 11.5px;
+  font-weight: 800;
+  color: #fde047;
+  font-variant-numeric: tabular-nums;
+}
+
+.tally-final-num {
+  font-size: 34px;
+  font-weight: 900;
+  line-height: 1.08;
+  color: #ffffff;
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 0 18px rgba(45, 248, 197, 0.45);
 }
 
 .stats-grid {
@@ -793,6 +989,33 @@ body {
 }
 
 .primary-btn:active {
+  transform: scale(0.96);
+}
+
+.pause-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.secondary-btn {
+  width: 100%;
+  border: 1px solid rgba(125, 211, 252, 0.36);
+  background: rgba(10, 26, 56, 0.75);
+  border-radius: 16px;
+  padding: 13px 20px;
+  font-size: 15px;
+  font-weight: 800;
+  color: #e0f2fe;
+  cursor: pointer;
+  transition: transform 0.12s ease, background 0.15s ease;
+}
+
+.secondary-btn:hover {
+  background: rgba(18, 42, 86, 0.88);
+}
+
+.secondary-btn:active {
   transform: scale(0.96);
 }
 

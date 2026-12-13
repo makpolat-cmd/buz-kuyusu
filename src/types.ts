@@ -2,25 +2,28 @@ export type SectorType = 'GAP' | 'SAFE' | 'CRACKED' | 'EMBER';
 
 export const SECTOR_COUNT = 12;
 export const SECTOR_ANGLE = (Math.PI * 2) / SECTOR_COUNT; // 30 derece
+export const MAX_BONUS_MULTIPLIER = 20;
+
+export type StreakForm = 0 | 1 | 2 | 3;
 
 export type PowerUpType =
-  | 'AVALANCHE_DRILL' // Çığ Dalışı: 5-6 kat kor dahil her şeyi kırarak iner
-  | 'ICE_SHIELD' // Buzul Kalkanı: 1 kez kordan korur ve o koru dondurur
-  | 'FREEZE_WAVE' // Dondurucu Dalga: Altındaki 5 katın korlarını buza çevirir
-  | 'SLOW_TIME' // Buz Zamanı: 5 saniye ağır çekim
-  | 'MAGNET'; // Kutup Mıknatısı: 8 saniye kristalleri uzaktan çeker
+  | 'AVALANCHE_DRILL'
+  | 'ICE_SHIELD'
+  | 'FREEZE_WAVE'
+  | 'SLOW_TIME'
+  | 'MAGNET';
 
 export interface FloorPowerUp {
   type: PowerUpType;
-  sector: number; // 0..11 arası dilim indeksi
-  drillFloors: number; // AVALANCHE_DRILL için 5 veya 6
+  sector: number;
+  drillFloors: number;
   collected: boolean;
 }
 
 export interface FloorCrystal {
   id: number;
-  sector: number; // 0..11
-  yOffset: number; // Kat üst yüzeyinden yükseklik
+  sector: number;
+  yOffset: number;
   collected: boolean;
 }
 
@@ -28,37 +31,45 @@ export interface ContiguousSlice {
   id: number;
   type: 'SAFE' | 'CRACKED' | 'EMBER';
   startSector: number;
-  span: number; // kaç ardışık dilim (1..4)
-  hits: number; // CRACKED buz için: 1. vuruşta çatlar, 2. vuruşta kırılır
+  span: number;
+  hits: number;
   broken: boolean;
 }
 
 export interface FloorData {
   index: number;
   y: number;
-  sectors: SectorType[]; // Uzunluk: 12
+  sectors: SectorType[];
   slices: ContiguousSlice[];
   powerUp: FloorPowerUp | null;
   crystals: FloorCrystal[];
   passed: boolean;
 }
 
-export interface MultiplierRingData {
-  multiplier: 2 | 3 | 5;
+// 1..20 arası final çarpanı
+export type BonusMultiplier = number;
+
+export interface BonusFloorData {
+  bonusIndex: number; // 0..18 (2x -> 20x)
+  multiplier: number; // 2..20
   y: number;
-  breakable: boolean;
-  broken: boolean;
+  sectors: SectorType[];
+  slices: ContiguousSlice[];
+  spinSpeed: number; // Final kulesinde katmanın kendi kendine dönüş hızı (rad/sn)
+  spinOffset: number; // Anlık dönüş açısı (rad)
+  passed: boolean;
 }
 
 export interface GeneratedLevel {
   levelNumber: number;
   floors: FloorData[];
-  finishY: number;
-  multiplierRings: MultiplierRingData[];
+  finishLineY: number;
+  bonusFloors: BonusFloorData[]; // 2x..20x arası 19 katmanlı ayrı Final Kulesi
+  sanctuaryBottomY: number; // 20x altındaki nihai altın mühür tabanı
 }
 
 export type GamePhase =
   | 'PLAYING'
-  | 'FINALE_DROP'
+  | 'BONUS_STAGE'
   | 'GAME_OVER'
   | 'LEVEL_COMPLETE';

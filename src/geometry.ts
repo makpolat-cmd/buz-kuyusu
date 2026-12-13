@@ -1,5 +1,10 @@
 import * as THREE from 'three';
-import { PowerUpType, SECTOR_ANGLE } from './types';
+import {
+  BonusFloorData,
+  MAX_BONUS_MULTIPLIER,
+  PowerUpType,
+  SECTOR_ANGLE
+} from './types';
 
 export const PILLAR_RADIUS = 0.96;
 export const RING_INNER_RADIUS = 0.99;
@@ -51,7 +56,6 @@ function createArcSliceGeometry(
   const rBevelIn = rIn + 0.07;
   const rBevelOut = rOut - 0.08;
 
-  // İnce çatlak buz biraz daha ince kesitli görünür
   const yTop = 0;
   const yShoulder = -0.055;
   const yBot = variant === 'CRACKED' ? -FLOOR_THICKNESS * 0.68 : -FLOOR_THICKNESS;
@@ -132,7 +136,6 @@ function createArcSliceGeometry(
         pushTri(positions, c3, c0, tip);
       }
     } else if (variant === 'CRACKED') {
-      // Çatlak buz diliminin üstünde zikzak kristal kırık sırtları
       const aL = a0 + stepAngle * 0.22;
       const aM = a0 + stepAngle * 0.62;
       const aR = a0 + stepAngle * 0.82;
@@ -176,34 +179,62 @@ function createArcSliceGeometry(
   return geo;
 }
 
-function createMultiplierBadgeTexture(
+function createBadgeTexture(
   label: string,
-  accentColor: string
+  accentColor: string,
+  wide = false
 ): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
-  canvas.width = 128;
+  canvas.width = wide ? 256 : 128;
   canvas.height = 128;
   const ctx = canvas.getContext('2d');
   if (ctx) {
-    ctx.clearRect(0, 0, 128, 128);
-    ctx.fillStyle = 'rgba(5, 14, 34, 0.85)';
-    ctx.beginPath();
-    ctx.arc(64, 64, 54, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.lineWidth = 7;
-    ctx.strokeStyle = accentColor;
-    ctx.stroke();
-
-    ctx.fillStyle = '#ffffff';
-    ctx.font = '900 52px system-ui, -apple-system, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(label, 64, 67);
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = 'rgba(5, 14, 34, 0.88)';
+    if (wide) {
+      ctx.beginPath();
+      ctx.roundRect(10, 22, 236, 84, 42);
+      ctx.fill();
+      ctx.lineWidth = 7;
+      ctx.strokeStyle = accentColor;
+      ctx.stroke();
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '900 44px system-ui, -apple-system, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(label, 128, 66);
+    } else {
+      ctx.beginPath();
+      ctx.arc(64, 64, 54, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.lineWidth = 7;
+      ctx.strokeStyle = accentColor;
+      ctx.stroke();
+      ctx.fillStyle = '#ffffff';
+      const fontSize = label.length >= 3 ? 42 : 52;
+      ctx.font = `900 ${fontSize}px system-ui, -apple-system, sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(label, 64, 67);
+    }
   }
   const tex = new THREE.CanvasTexture(canvas);
   tex.needsUpdate = true;
   return tex;
+}
+
+/**
+ * Kürenin 3 Evrim Formunu (Form 1: Buz Kıran, Form 2: Fırtına, Form 3: Süpernova)
+ * görselleştiren alt bileşenler.
+ */
+export interface BallEvolutionVisuals {
+  tailCone: THREE.Mesh;
+  tailMat: THREE.MeshBasicMaterial;
+  gyroRing1: THREE.Mesh;
+  gyroRing2: THREE.Mesh;
+  gyroMat: THREE.MeshBasicMaterial;
+  coronaCrown: THREE.Mesh;
+  coronaMat: THREE.MeshBasicMaterial;
 }
 
 export class AssetLibrary {
@@ -218,6 +249,9 @@ export class AssetLibrary {
   public readonly frozenEmberMaterial: THREE.MeshStandardMaterial;
   public readonly pillarMaterial: THREE.MeshStandardMaterial;
   public readonly pillarGlowRingMat: THREE.MeshBasicMaterial;
+  public readonly finalePillarMaterial: THREE.MeshStandardMaterial;
+  public readonly finalePillarRingMat: THREE.MeshBasicMaterial;
+  public readonly finaleObstacleMaterial: THREE.MeshStandardMaterial;
   public readonly ballMaterial: THREE.MeshStandardMaterial;
   public readonly ballAuraMaterial: THREE.MeshBasicMaterial;
   public readonly shieldWireMaterial: THREE.MeshBasicMaterial;
@@ -226,9 +260,11 @@ export class AssetLibrary {
   public readonly finishBaseMaterial: THREE.MeshStandardMaterial;
   public readonly finishRuneMaterial: THREE.MeshBasicMaterial;
 
-  public readonly mult2Material: THREE.MeshStandardMaterial;
-  public readonly mult3Material: THREE.MeshStandardMaterial;
-  public readonly mult5Material: THREE.MeshStandardMaterial;
+  private readonly bonusMaterials = new Map<number, THREE.MeshStandardMaterial>();
+  private readonly badgeMaterials = new Map<number, THREE.MeshBasicMaterial>();
+  private readonly finishGateWhiteMat: THREE.MeshBasicMaterial;
+  private readonly finishGateAuroraMat: THREE.MeshBasicMaterial;
+  private readonly finishBannerMat: THREE.MeshBasicMaterial;
 
   private readonly drillCoreMaterial: THREE.MeshStandardMaterial;
   private readonly drillRingMaterial: THREE.MeshBasicMaterial;
@@ -257,7 +293,7 @@ export class AssetLibrary {
   private readonly magnetTipGeo: THREE.BufferGeometry;
   private readonly crystalGemGeo: THREE.BufferGeometry;
   private readonly badgePlaneGeo: THREE.BufferGeometry;
-  private readonly badgeMaterials = new Map<number, THREE.MeshBasicMaterial>();
+  private readonly wideBannerPlaneGeo: THREE.BufferGeometry;
 
   constructor() {
     this.iceMaterial = new THREE.MeshStandardMaterial({
@@ -269,7 +305,6 @@ export class AssetLibrary {
       flatShading: true
     });
 
-    // Çatlak ince buz (1. sekmeden önce açık buz-turkuaz)
     this.crackedIceMaterial = new THREE.MeshStandardMaterial({
       color: new THREE.Color('#d8fbff'),
       emissive: new THREE.Color('#155e75'),
@@ -281,7 +316,6 @@ export class AssetLibrary {
       flatShading: true
     });
 
-    // Çatlak ince buz (1. sekmeden sonra kırılmak üzere parlayan beyaz-camgöbeği)
     this.crackedDamagedMaterial = new THREE.MeshStandardMaterial({
       color: new THREE.Color('#ffffff'),
       emissive: new THREE.Color('#2df8c5'),
@@ -302,7 +336,6 @@ export class AssetLibrary {
       flatShading: true
     });
 
-    // Dondurucu Dalga veya Buzul Kalkanı ile dondurulmuş kor dilimi materyali
     this.frozenEmberMaterial = new THREE.MeshStandardMaterial({
       color: new THREE.Color('#67e8f9'),
       emissive: new THREE.Color('#0284c7'),
@@ -325,6 +358,32 @@ export class AssetLibrary {
       color: new THREE.Color('#38bdf8'),
       transparent: true,
       opacity: 0.35
+    });
+
+    // Bitiş çizgisi altındaki ayrı Final Kulesi (Obsidyen-Kozmik Mor + Altın Halkalı 6'gen çekirdek)
+    this.finalePillarMaterial = new THREE.MeshStandardMaterial({
+      color: new THREE.Color('#13112e'),
+      emissive: new THREE.Color('#2e1065'),
+      emissiveIntensity: 0.72,
+      roughness: 0.24,
+      metalness: 0.35,
+      flatShading: true
+    });
+
+    this.finalePillarRingMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color('#facc15'),
+      transparent: true,
+      opacity: 0.65
+    });
+
+    // Final Kulesine özel koyu kristal + neon yakut engel materyali
+    this.finaleObstacleMaterial = new THREE.MeshStandardMaterial({
+      color: new THREE.Color('#ff0f5b'),
+      emissive: new THREE.Color('#be123c'),
+      emissiveIntensity: 0.95,
+      roughness: 0.3,
+      metalness: 0.22,
+      flatShading: true
     });
 
     this.ballMaterial = new THREE.MeshStandardMaterial({
@@ -380,29 +439,48 @@ export class AssetLibrary {
       opacity: 0.88
     });
 
-    this.mult2Material = new THREE.MeshStandardMaterial({
-      color: new THREE.Color('#38bdf8'),
-      emissive: new THREE.Color('#0369a1'),
-      emissiveIntensity: 0.7,
-      roughness: 0.25,
-      flatShading: true
+    this.finishGateWhiteMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color('#f0f9ff')
+    });
+    this.finishGateAuroraMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color('#2df8c5')
+    });
+    this.finishBannerMat = new THREE.MeshBasicMaterial({
+      map: createBadgeTexture('BİTİŞ', '#2df8c5', true),
+      transparent: true,
+      side: THREE.DoubleSide
     });
 
-    this.mult3Material = new THREE.MeshStandardMaterial({
-      color: new THREE.Color('#c084fc'),
-      emissive: new THREE.Color('#7e22ce'),
-      emissiveIntensity: 0.75,
-      roughness: 0.25,
-      flatShading: true
-    });
+    // 2x..20x (19 Katman) Ayrı Final Kulesi Spektrum Materyalleri ve Rozetleri
+    // 2x Camgöbeği -> Zümrüt -> Mor -> Fuşya -> Ateş Turuncusu -> 20x Saf Kraliyet Altını
+    for (let mult = 2; mult <= MAX_BONUS_MULTIPLIER; mult++) {
+      const t = (mult - 2) / Math.max(1, MAX_BONUS_MULTIPLIER - 2);
+      // Hue: 0.54 (camgöbeği) -> 0.82 (mor/fuşya) -> 1.13 mod 1 = 0.13 (saf altın)
+      const hue = (0.54 + t * 0.59) % 1.0;
+      const baseCol = new THREE.Color().setHSL(hue, 0.88, 0.58);
+      const emCol = new THREE.Color().setHSL(hue, 0.92, 0.34);
+      const hexStr = `#${baseCol.getHexString()}`;
 
-    this.mult5Material = new THREE.MeshStandardMaterial({
-      color: new THREE.Color('#facc15'),
-      emissive: new THREE.Color('#b45309'),
-      emissiveIntensity: 0.8,
-      roughness: 0.22,
-      flatShading: true
-    });
+      this.bonusMaterials.set(
+        mult,
+        new THREE.MeshStandardMaterial({
+          color: baseCol,
+          emissive: emCol,
+          emissiveIntensity: 0.75 + t * 0.25,
+          roughness: 0.2,
+          metalness: 0.18,
+          flatShading: true
+        })
+      );
+      this.badgeMaterials.set(
+        mult,
+        new THREE.MeshBasicMaterial({
+          map: createBadgeTexture(`${mult}x`, hexStr, false),
+          transparent: true,
+          side: THREE.DoubleSide
+        })
+      );
+    }
 
     this.drillCoreMaterial = new THREE.MeshStandardMaterial({
       color: new THREE.Color('#fde047'),
@@ -462,7 +540,7 @@ export class AssetLibrary {
 
     this.ballGeo = new THREE.IcosahedronGeometry(BALL_RADIUS, 1);
     this.ballAuraGeo = new THREE.IcosahedronGeometry(BALL_RADIUS * 1.45, 1);
-    this.ballShieldGeo = new THREE.IcosahedronGeometry(BALL_RADIUS * 1.72, 1);
+    this.ballShieldGeo = new THREE.IcosahedronGeometry(BALL_RADIUS * 1.78, 1);
 
     this.shadowGeo = new THREE.CircleGeometry(BALL_RADIUS * 0.95, 10);
     this.shadowGeo.rotateX(-Math.PI / 2);
@@ -472,7 +550,6 @@ export class AssetLibrary {
 
     this.shardGeo = new THREE.OctahedronGeometry(0.11, 0);
 
-    // 1. Çığ Dalışı matkap geometrileri
     this.drillConeGeo = new THREE.ConeGeometry(0.21, 0.48, 6);
     this.drillConeGeo.rotateX(Math.PI);
     this.drillCrownGeo = new THREE.ConeGeometry(0.21, 0.2, 6);
@@ -480,54 +557,24 @@ export class AssetLibrary {
     this.drillHaloGeo = new THREE.TorusGeometry(0.31, 0.035, 6, 12);
     this.drillHaloGeo.rotateX(Math.PI / 2);
 
-    // 2. Buzul Kalkanı geometrileri
     this.shieldCoreGeo = new THREE.OctahedronGeometry(0.18, 0);
     this.shieldShellGeo = new THREE.IcosahedronGeometry(0.32, 0);
-
-    // 3. Dondurucu Dalga (6 kollu kar tanesi yıldızı)
     this.freezeBarGeo = new THREE.BoxGeometry(0.58, 0.08, 0.09);
 
-    // 4. Buz Zamanı (kum saati çift piramit)
     this.slowConeTopGeo = new THREE.ConeGeometry(0.21, 0.26, 5);
     this.slowConeTopGeo.rotateX(Math.PI);
     this.slowConeTopGeo.translate(0, 0.14, 0);
     this.slowConeBotGeo = new THREE.ConeGeometry(0.21, 0.26, 5);
     this.slowConeBotGeo.translate(0, -0.14, 0);
 
-    // 5. Kutup Mıknatısı (yarım halka U mıknatıs)
     this.magnetArchGeo = new THREE.TorusGeometry(0.2, 0.065, 6, 10, Math.PI);
     this.magnetTipGeo = new THREE.BoxGeometry(0.13, 0.14, 0.13);
 
-    // Kutup Kristali (elmas)
     this.crystalGemGeo = new THREE.OctahedronGeometry(0.16, 0);
     this.crystalGemGeo.scale(0.85, 1.45, 0.85);
 
-    // Çarpan etiketi düzlemi
-    this.badgePlaneGeo = new THREE.PlaneGeometry(0.72, 0.72);
-    this.badgeMaterials.set(
-      2,
-      new THREE.MeshBasicMaterial({
-        map: createMultiplierBadgeTexture('2x', '#38bdf8'),
-        transparent: true,
-        side: THREE.DoubleSide
-      })
-    );
-    this.badgeMaterials.set(
-      3,
-      new THREE.MeshBasicMaterial({
-        map: createMultiplierBadgeTexture('3x', '#c084fc'),
-        transparent: true,
-        side: THREE.DoubleSide
-      })
-    );
-    this.badgeMaterials.set(
-      5,
-      new THREE.MeshBasicMaterial({
-        map: createMultiplierBadgeTexture('5x', '#fde047'),
-        transparent: true,
-        side: THREE.DoubleSide
-      })
-    );
+    this.badgePlaneGeo = new THREE.PlaneGeometry(0.74, 0.74);
+    this.wideBannerPlaneGeo = new THREE.PlaneGeometry(1.38, 0.69);
 
     for (let span = 1; span <= 4; span++) {
       this.safeSliceGeos.set(span, createArcSliceGeometry(span, 'SAFE'));
@@ -538,6 +585,66 @@ export class AssetLibrary {
     for (let span = 1; span <= 3; span++) {
       this.emberSliceGeos.set(span, createArcSliceGeometry(span, 'EMBER'));
     }
+  }
+
+  /**
+   * Küre etrafındaki 3 farklı düşüş evrim formunun (Kuyruk konisi, Plazma halkaları, Süpernova tacı)
+   * 3B bileşenlerini oluşturur.
+   */
+  public createBallEvolutionVisuals(parent: THREE.Group): BallEvolutionVisuals {
+    // 1. Yukarı uzanan süpersonik kuyruk konisi (Form 1, 2, 3'te boyutu ve rengi büyür)
+    const tailGeo = new THREE.ConeGeometry(BALL_RADIUS * 1.18, 1.15, 8, 1, true);
+    tailGeo.translate(0, 0.58, 0);
+    const tailMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color('#2df8c5'),
+      transparent: true,
+      opacity: 0.36,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
+    });
+    const tailCone = new THREE.Mesh(tailGeo, tailMat);
+    tailCone.visible = false;
+
+    // 2. Çift eksenli plazma jiroskop halkaları (Form 2: 8+ kat ve Form 3: 15+ kat)
+    const gyroGeo = new THREE.TorusGeometry(BALL_RADIUS * 1.65, 0.038, 6, 16);
+    const gyroMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color('#e879f9'),
+      transparent: true,
+      opacity: 0.88,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
+    });
+    const gyroRing1 = new THREE.Mesh(gyroGeo, gyroMat);
+    const gyroRing2 = new THREE.Mesh(gyroGeo, gyroMat);
+    gyroRing2.rotation.x = Math.PI / 2;
+    gyroRing1.visible = false;
+    gyroRing2.visible = false;
+
+    // 3. Süpernova Güneş Tacı yıldız kristali (Form 3: 15+ kat)
+    const coronaGeo = new THREE.OctahedronGeometry(BALL_RADIUS * 1.95, 0);
+    const coronaMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color('#fde047'),
+      wireframe: true,
+      transparent: true,
+      opacity: 0.9,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
+    });
+    const coronaCrown = new THREE.Mesh(coronaGeo, coronaMat);
+    coronaCrown.visible = false;
+
+    parent.add(tailCone, gyroRing1, gyroRing2, coronaCrown);
+
+    return {
+      tailCone,
+      tailMat,
+      gyroRing1,
+      gyroRing2,
+      gyroMat,
+      coronaCrown,
+      coronaMat
+    };
   }
 
   public getSliceGeometry(
@@ -558,9 +665,6 @@ export class AssetLibrary {
     return geo;
   }
 
-  /**
-   * 5 farklı güç türü için ayırt edici low-poly 3D kristal modelleri üretir.
-   */
   public createPowerUpPickup(type: PowerUpType): THREE.Group {
     const group = new THREE.Group();
     group.userData.isPowerUp = true;
@@ -622,67 +726,119 @@ export class AssetLibrary {
   }
 
   /**
-   * Bölüm sonundaki 2x, 3x (kırılabilir 6 parçalı halka) ve 5x (taban mührü) platformlarını oluşturur.
+   * Normal kuyunun bittiğini ve 2x..6x Bonus Etabının başladığını gösteren
+   * dıştan çevreleyen temassız Bitiş Çizgisi Kapısı.
    */
-  public createMultiplierPlatform(
-    multiplier: 2 | 3 | 5,
-    breakable: boolean
-  ): THREE.Group {
+  public createFinishLineGate(): THREE.Group {
     const group = new THREE.Group();
+    const segCount = 16;
+    const outerRadius = RING_OUTER_RADIUS + 0.34;
+    const blockGeo = new THREE.BoxGeometry(0.46, 0.18, 0.24);
 
-    const mat =
-      multiplier === 2
-        ? this.mult2Material
-        : multiplier === 3
-          ? this.mult3Material
-          : this.mult5Material;
-
-    if (breakable) {
-      // 6 adet 2-dilimlik parça (kırıldığında dışa doğru parçalanabilsin)
-      const sliceGeo = this.getSliceGeometry(2, 'SAFE');
-      for (let k = 0; k < 6; k++) {
-        const startSec = k * 2;
-        const mesh = new THREE.Mesh(sliceGeo, mat);
-        mesh.rotation.y = startSec * SECTOR_ANGLE;
-        mesh.userData.midAngle = (startSec + 1) * SECTOR_ANGLE;
-        group.add(mesh);
-      }
-    } else {
-      // 5x nihai Kutup Kristali Mührü tabanı
-      const baseGeo = new THREE.CylinderGeometry(
-        RING_OUTER_RADIUS * 1.15,
-        RING_OUTER_RADIUS * 0.98,
-        0.6,
-        12
-      );
-      baseGeo.translate(0, -0.3, 0);
-      const baseMesh = new THREE.Mesh(baseGeo, this.finishBaseMaterial);
-      group.add(baseMesh);
-
-      const outerRingGeo = new THREE.RingGeometry(1.18, 2.38, 12);
-      outerRingGeo.rotateX(-Math.PI / 2);
-      const outerRing = new THREE.Mesh(outerRingGeo, this.finishRuneMaterial);
-      outerRing.position.y = 0.014;
-      group.add(outerRing);
-
-      const spokeGeo = new THREE.BoxGeometry(0.16, 0.04, 2.6);
-      for (let i = 0; i < 6; i++) {
-        const spoke = new THREE.Mesh(spokeGeo, this.finishRuneMaterial);
-        spoke.position.y = 0.026;
-        spoke.rotation.y = (i * Math.PI) / 6;
-        group.add(spoke);
-      }
+    for (let i = 0; i < segCount; i++) {
+      const a = (i / segCount) * Math.PI * 2;
+      const mat = i % 2 === 0 ? this.finishGateAuroraMat : this.finishGateWhiteMat;
+      const seg = new THREE.Mesh(blockGeo, mat);
+      seg.position.set(outerRadius * Math.sin(a), 0, outerRadius * Math.cos(a));
+      seg.rotation.y = a;
+      group.add(seg);
     }
 
-    // Halka çevresine 4 yönde 2x / 3x / 5x rozetleri yerleştir (kule döndükçe her açıdan okunur)
-    const badgeMat = this.badgeMaterials.get(multiplier);
+    for (let b = 0; b < 3; b++) {
+      const a = (b * Math.PI * 2) / 3;
+      const banner = new THREE.Mesh(this.wideBannerPlaneGeo, this.finishBannerMat);
+      const r = outerRadius + 0.35;
+      banner.position.set(r * Math.sin(a), 0.45, r * Math.cos(a));
+      banner.rotation.y = a;
+      group.add(banner);
+    }
+
+    // Sütun birleşim noktasında Ana Kuyu ile Final Kulesini ayıran altın geçiş bileziği
+    const collarGeo = new THREE.CylinderGeometry(
+      PILLAR_RADIUS + 0.14,
+      PILLAR_RADIUS + 0.14,
+      0.28,
+      10
+    );
+    const collarMesh = new THREE.Mesh(collarGeo, this.finalePillarRingMat);
+    group.add(collarMesh);
+
+    return group;
+  }
+
+  /**
+   * Bitiş çizgisinin altındaki ayrı Final Kulesinin 2x..20x katmanlarını oluşturur.
+   */
+  public createBonusFloorGroup(bonusFloor: BonusFloorData): THREE.Group {
+    const group = new THREE.Group();
+    group.position.y = bonusFloor.y;
+
+    const safeMat = this.bonusMaterials.get(bonusFloor.multiplier) ?? this.iceMaterial;
+
+    for (const slice of bonusFloor.slices) {
+      const isObstacle = slice.type === 'EMBER';
+      const geo = this.getSliceGeometry(slice.span, isObstacle ? 'EMBER' : 'SAFE');
+      const mat = isObstacle ? this.finaleObstacleMaterial : safeMat;
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.rotation.y = slice.startSector * SECTOR_ANGLE;
+      mesh.userData.midAngle = (slice.startSector + slice.span * 0.5) * SECTOR_ANGLE;
+      mesh.userData.sliceId = slice.id;
+      group.add(mesh);
+    }
+
+    const badgeMat = this.badgeMaterials.get(bonusFloor.multiplier);
     if (badgeMat) {
       for (let b = 0; b < 4; b++) {
         const angle = (b * Math.PI) / 2 + 0.35;
         const badge = new THREE.Mesh(this.badgePlaneGeo, badgeMat);
         badge.userData.isDecoration = true;
-        const r = RING_OUTER_RADIUS + 0.36;
+        const r = RING_OUTER_RADIUS + 0.38;
         badge.position.set(r * Math.sin(angle), 0.32, r * Math.cos(angle));
+        badge.rotation.y = angle;
+        group.add(badge);
+      }
+    }
+
+    return group;
+  }
+
+  /**
+   * 20x bonus katını da geçtikten sonra inilen nihai altın kutup mührü tabanı.
+   */
+  public createSanctuaryPedestal(): THREE.Group {
+    const group = new THREE.Group();
+
+    const baseGeo = new THREE.CylinderGeometry(
+      RING_OUTER_RADIUS * 1.16,
+      RING_OUTER_RADIUS * 0.98,
+      0.6,
+      12
+    );
+    baseGeo.translate(0, -0.3, 0);
+    const baseMesh = new THREE.Mesh(baseGeo, this.finishBaseMaterial);
+    group.add(baseMesh);
+
+    const outerRingGeo = new THREE.RingGeometry(1.18, 2.38, 12);
+    outerRingGeo.rotateX(-Math.PI / 2);
+    const outerRing = new THREE.Mesh(outerRingGeo, this.finishRuneMaterial);
+    outerRing.position.y = 0.014;
+    group.add(outerRing);
+
+    const spokeGeo = new THREE.BoxGeometry(0.16, 0.04, 2.6);
+    for (let i = 0; i < 6; i++) {
+      const spoke = new THREE.Mesh(spokeGeo, this.finishRuneMaterial);
+      spoke.position.y = 0.026;
+      spoke.rotation.y = (i * Math.PI) / 6;
+      group.add(spoke);
+    }
+
+    const badgeMax = this.badgeMaterials.get(MAX_BONUS_MULTIPLIER);
+    if (badgeMax) {
+      for (let b = 0; b < 4; b++) {
+        const angle = (b * Math.PI) / 2;
+        const badge = new THREE.Mesh(this.badgePlaneGeo, badgeMax);
+        const r = RING_OUTER_RADIUS + 0.38;
+        badge.position.set(r * Math.sin(angle), 0.35, r * Math.cos(angle));
         badge.rotation.y = angle;
         group.add(badge);
       }

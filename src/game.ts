@@ -5,39 +5,44 @@ import {
   AuroraBackdrop,
   BALL_ORBIT_RADIUS,
   BALL_RADIUS,
+  BallEvolutionVisuals,
   FLOOR_THICKNESS,
   PILLAR_RADIUS
 } from './geometry';
 import { InputController } from './input';
-import { FLOOR_SPACING, generateLevel } from './levelGenerator';
+import {
+  BONUS_FLOOR_SPACING,
+  FLOOR_SPACING,
+  generateLevel
+} from './levelGenerator';
 import { ParticleSystem } from './particles';
 import { SkinStore } from './skins';
 import {
+  BonusFloorData,
+  BonusMultiplier,
   ContiguousSlice,
   FloorCrystal,
   FloorData,
   GamePhase,
   GeneratedLevel,
-  MultiplierRingData,
+  MAX_BONUS_MULTIPLIER,
   SECTOR_ANGLE,
   SECTOR_COUNT,
-  SectorType
+  SectorType,
+  StreakForm
 } from './types';
 import { UIManager } from './ui';
 
 const TAU = Math.PI * 2;
 const GRAVITY = 28.0;
 const BOUNCE_VELOCITY = 8.45;
-const MAX_FALL_SPEED = -14.5;
-const MAX_CHARGED_FALL_SPEED = -17.8;
 const DRILL_FALL_SPEED = -23.5;
-
-const SMASH_TITLES = ['BUZ KIRAN!', 'KUTUP PATLAMASI!', 'KRİSTAL DARBE!', 'MÜTHİŞ!'];
 
 interface PickupVisualEntry {
   floor: FloorData;
   group: THREE.Group;
-  centerAngle: number;
+  currentAngle: number;
+  orbitSpeed: number; // Sütun etrafında açısal dönüş hızı (rad/sn)
 }
 
 interface CrystalVisualEntry {
@@ -67,6 +72,13 @@ function isSafeSector(t: SectorType): boolean {
   return t === 'SAFE' || t === 'CRACKED';
 }
 
+function computeStreakForm(streak: number): StreakForm {
+  if (streak >= 15) return 3;
+  if (streak >= 8) return 2;
+  if (streak >= 3) return 1;
+  return 0;
+}
+
 export class BuzKuyusuGame {
   private renderer: THREE.WebGLRenderer;
   private scene: THREE.Scene;
@@ -82,41 +94,49 @@ export class BuzKuyusuGame {
 
   private towerGroup = new THREE.Group();
   private floorGroups: THREE.Group[] = [];
-  private multiplierGroups: THREE.Group[] = [];
+  private bonusFloorGroups: THREE.Group[] = [];
+  private finishGateGroup: THREE.Group | null = null;
+  private sanctuaryGroup: THREE.Group | null = null;
   private pickupVisuals: PickupVisualEntry[] = [];
   private crystalVisuals: CrystalVisualEntry[] = [];
   private flyingMagnetCrystals: CrystalVisualEntry[] = [];
   private pillarMesh: THREE.Mesh | null = null;
+  private finalePillarMesh: THREE.Mesh | null = null;
 
   private ballGroup = new THREE.Group();
   private ballMesh: THREE.Mesh;
   private ballAuraMesh: THREE.Mesh;
   private ballShieldMesh: THREE.Mesh;
+  private evoVisuals: BallEvolutionVisuals;
   private shadowMesh: THREE.Mesh;
   private ballLight: THREE.PointLight;
 
   private levelData!: GeneratedLevel;
   private phase: GamePhase = 'PLAYING';
   private pausedByShop = false;
+  private pausedByUser = false;
 
   private currentLevel = 1;
   private score = 0;
+  private levelScoreEarned = 0;
   private highScore = 0;
   private newRecordInRun = false;
+
   private streak = 0;
+  private currentForm: StreakForm = 0;
+  private formExtraSmashRemaining = 0; // Form 2 çarptığında +1 kat, Form 3 çarptığında +2 kat daha deler!
 
   private floorsDescendedInLevel = 0;
   private runTotalFloorsDescended = 0;
 
-  // Aktif güç durumları
   private drillFloorsRemaining = 0;
   private hasShield = false;
   private slowTimeRemaining = 0;
   private magnetTimeRemaining = 0;
 
-  // Bölüm sonu çarpan hedefi (2x, 3x veya 5x)
-  private finaleTargetMultiplier: 2 | 3 | 5 = 2;
-  private landedMultiplierY = 0;
+  // Bitiş çizgisi sonrası 2x..6x bonus durumu
+  private currentBonusMultiplier: BonusMultiplier = 1;
+  private victorySurfaceY = 0;
 
   private towerAngle = -SECTOR_ANGLE * 0.5;
   private ballY = 1.1;
@@ -125,6 +145,7 @@ export class BuzKuyusuGame {
 
   private lowestBallY = 0;
   private cameraTargetY = 0;
+  private currentFov = 54;
   private camDist = 11.2;
   private shakeIntensity = 0;
   private trailTimer = 0;
@@ -142,13 +163,13 @@ export class BuzKuyusuGame {
     this.renderer.setClearColor(new THREE.Color('#050b1a'), 1);
 
     this.scene = new THREE.Scene();
-    this.scene.fog = new THREE.Fog('#050b1a', 15, 35);
+    this.scene.fog = new THREE.Fog('#050b1a', 16, 38);
 
     this.camera = new THREE.PerspectiveCamera(
       54,
       window.innerWidth / Math.max(1, window.innerHeight),
       0.1,
-      85
+      90
     );
 
     this.assets = new AssetLibrary();
@@ -179,9 +200,10 @@ export class BuzKuyusuGame {
     this.ballShieldMesh.visible = false;
 
     this.ballGroup.add(this.ballMesh, this.ballAuraMesh, this.ballShieldMesh);
+    this.evoVisuals = this.assets.createBallEvolutionVisuals(this.ballGroup);
     this.ballGroup.position.set(0, this.ballY, BALL_ORBIT_RADIUS);
 
-    this.ballLight = new THREE.PointLight('#2df8c5', 0, 5.5);
+    this.ballLight = new THREE.PointLight('#2df8c5', 0, 6.5);
     this.ballGroup.add(this.ballLight);
     this.scene.add(this.ballGroup);
 
@@ -208,6 +230,16 @@ export class BuzKuyusuGame {
       onShopToggle: (open) => {
         this.pausedByShop = open;
         this.input.resetMomentum();
+      },
+      onPauseToggle: (paused) => {
+        this.pausedByUser = paused;
+        this.input.resetMomentum();
+      },
+      onTallyTick: (progress) => {
+        this.sound.playTallyTick(progress);
+      },
+      onTallyFinish: () => {
+        this.sound.playTallyFinish();
       }
     });
 
@@ -226,20 +258,23 @@ export class BuzKuyusuGame {
     this.loadLevel(this.currentLevel, false);
   }
 
+  private updateCameraDistance(): void {
+    const aspect = window.innerWidth / Math.max(1, window.innerHeight);
+    const fovRad = THREE.MathUtils.degToRad(this.currentFov * 0.5);
+    const clampedAspect = Math.min(aspect, 0.72);
+    this.camDist = Math.max(10.6, 3.55 / (Math.tan(fovRad) * clampedAspect));
+  }
+
   private onResize(): void {
     const w = window.innerWidth;
     const h = Math.max(1, window.innerHeight);
-    const aspect = w / h;
 
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.setSize(w, h);
 
-    this.camera.aspect = aspect;
+    this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
-
-    const fovRad = THREE.MathUtils.degToRad(this.camera.fov * 0.5);
-    const clampedAspect = Math.min(aspect, 0.72);
-    this.camDist = Math.max(10.6, 3.45 / (Math.tan(fovRad) * clampedAspect));
+    this.updateCameraDistance();
   }
 
   private clearTowerMeshes(): void {
@@ -257,8 +292,14 @@ export class BuzKuyusuGame {
       this.pillarMesh.geometry.dispose();
       this.pillarMesh = null;
     }
+    if (this.finalePillarMesh) {
+      this.finalePillarMesh.geometry.dispose();
+      this.finalePillarMesh = null;
+    }
     this.floorGroups = [];
-    this.multiplierGroups = [];
+    this.bonusFloorGroups = [];
+    this.finishGateGroup = null;
+    this.sanctuaryGroup = null;
     this.pickupVisuals = [];
     this.crystalVisuals = [];
   }
@@ -280,7 +321,12 @@ export class BuzKuyusuGame {
 
     this.levelData = generateLevel(this.currentLevel);
     this.phase = 'PLAYING';
+    this.levelScoreEarned = 0;
+    this.currentBonusMultiplier = 1;
+
     this.streak = 0;
+    this.currentForm = 0;
+    this.formExtraSmashRemaining = 0;
     this.floorsDescendedInLevel = 0;
     this.drillFloorsRemaining = 0;
 
@@ -288,19 +334,25 @@ export class BuzKuyusuGame {
     this.towerGroup.rotation.y = this.towerAngle;
     this.input.resetMomentum();
 
-    const lowestRingY =
-      this.levelData.multiplierRings[this.levelData.multiplierRings.length - 1].y;
-    const totalDepth = Math.abs(lowestRingY);
-    const pillarHeight = totalDepth + 18;
+    // Ana Kuyu atmosfer rengini sıfırla
+    this.renderer.setClearColor('#050b1a', 1);
+    if (this.scene.fog instanceof THREE.Fog) {
+      this.scene.fog.color.set('#050b1a');
+    }
+
+    // A) ANA KUYU SÜTUNU (Yalnızca Bitiş Çizgisine kadar uzanan 10'gen Buzul Sütunu)
+    const mainTopY = 12;
+    const finishY = this.levelData.finishLineY;
+    const mainPillarHeight = mainTopY - finishY;
     const pillarGeo = new THREE.CylinderGeometry(
       PILLAR_RADIUS,
       PILLAR_RADIUS,
-      pillarHeight,
+      mainPillarHeight,
       10,
       1
     );
     this.pillarMesh = new THREE.Mesh(pillarGeo, this.assets.pillarMaterial);
-    this.pillarMesh.position.y = -totalDepth * 0.5 + 2.5;
+    this.pillarMesh.position.y = finishY + mainPillarHeight * 0.5;
     this.towerGroup.add(this.pillarMesh);
 
     const ringStep = FLOOR_SPACING * 3;
@@ -310,13 +362,46 @@ export class BuzKuyusuGame {
       0.08,
       10
     );
-    for (let y = -ringStep * 0.5; y > lowestRingY; y -= ringStep) {
+    for (let y = -ringStep * 0.5; y > finishY + 0.5; y -= ringStep) {
       const band = new THREE.Mesh(glowGeo, this.assets.pillarGlowRingMat);
       band.position.y = y;
       this.towerGroup.add(band);
     }
 
-    // Normal kat halkaları, güçler ve kutup kristalleri
+    // B) AYRI FİNAL KULESİ SÜTUNU (Bitiş Çizgisinden 20x tabanına inen 6'gen Obsidyen-Altın Çekirdek!)
+    const lowestY = this.levelData.sanctuaryBottomY - 6;
+    const finaleHeight = finishY - lowestY;
+    const finalePillarGeo = new THREE.CylinderGeometry(
+      PILLAR_RADIUS * 0.9,
+      PILLAR_RADIUS * 0.9,
+      finaleHeight,
+      6,
+      1
+    );
+    this.finalePillarMesh = new THREE.Mesh(
+      finalePillarGeo,
+      this.assets.finalePillarMaterial
+    );
+    this.finalePillarMesh.position.y = lowestY + finaleHeight * 0.5;
+    this.towerGroup.add(this.finalePillarMesh);
+
+    const finaleRingGeo = new THREE.CylinderGeometry(
+      PILLAR_RADIUS * 0.92,
+      PILLAR_RADIUS * 0.92,
+      0.09,
+      6
+    );
+    for (
+      let y = finishY - BONUS_FLOOR_SPACING * 0.5;
+      y > this.levelData.sanctuaryBottomY;
+      y -= BONUS_FLOOR_SPACING * 2
+    ) {
+      const goldBand = new THREE.Mesh(finaleRingGeo, this.assets.finalePillarRingMat);
+      goldBand.position.y = y;
+      this.towerGroup.add(goldBand);
+    }
+
+    // 1. Normal kuyu katları
     for (const floor of this.levelData.floors) {
       const fGroup = new THREE.Group();
       fGroup.position.y = floor.y;
@@ -338,17 +423,20 @@ export class BuzKuyusuGame {
 
       if (floor.powerUp) {
         const pGroup = this.assets.createPowerUpPickup(floor.powerUp.type);
-        const centerAngle = (floor.powerUp.sector + 0.5) * SECTOR_ANGLE;
+        const startAngle = (floor.powerUp.sector + 0.5) * SECTOR_ANGLE;
+        const orbitDir = floor.index % 2 === 0 ? 1 : -1;
+        const orbitSpeed = orbitDir * (1.28 + (floor.index % 3) * 0.22);
         pGroup.position.set(
-          BALL_ORBIT_RADIUS * Math.sin(centerAngle),
+          BALL_ORBIT_RADIUS * Math.sin(startAngle),
           0.54,
-          BALL_ORBIT_RADIUS * Math.cos(centerAngle)
+          BALL_ORBIT_RADIUS * Math.cos(startAngle)
         );
         fGroup.add(pGroup);
         this.pickupVisuals.push({
           floor,
           group: pGroup,
-          centerAngle
+          currentAngle: startAngle,
+          orbitSpeed
         });
       }
 
@@ -374,24 +462,34 @@ export class BuzKuyusuGame {
       this.floorGroups.push(fGroup);
     }
 
-    // Bölüm sonu 2x, 3x, 5x çarpan platformları
-    for (const mRing of this.levelData.multiplierRings) {
-      const mGroup = this.assets.createMultiplierPlatform(
-        mRing.multiplier,
-        mRing.breakable
-      );
-      mGroup.position.y = mRing.y;
-      this.towerGroup.add(mGroup);
-      this.multiplierGroups.push(mGroup);
+    // 2. Bitiş Çizgisi Kapısı (temassız dış halka)
+    this.finishGateGroup = this.assets.createFinishLineGate();
+    this.finishGateGroup.position.y = this.levelData.finishLineY;
+    this.towerGroup.add(this.finishGateGroup);
+
+    // 3. Oynanabilir 2x, 3x, 4x, 5x, 6x Bonus Katmanları (boşluklu + engelli)
+    for (const bFloor of this.levelData.bonusFloors) {
+      const bGroup = this.assets.createBonusFloorGroup(bFloor);
+      this.towerGroup.add(bGroup);
+      this.bonusFloorGroups.push(bGroup);
     }
+
+    // 4. 6x Nihai Ödül Tabanı
+    this.sanctuaryGroup = this.assets.createSanctuaryPedestal();
+    this.sanctuaryGroup.position.y = this.levelData.sanctuaryBottomY;
+    this.towerGroup.add(this.sanctuaryGroup);
 
     this.ballY = 1.25;
     this.ballVy = 0;
     this.squashFactor = 1.0;
     this.lowestBallY = 0;
     this.cameraTargetY = 0;
+    this.currentFov = 54;
+    this.camera.fov = 54;
+    this.camera.updateProjectionMatrix();
+    this.updateCameraDistance();
     this.shakeIntensity = 0;
-    this.landedMultiplierY = this.levelData.finishY;
+    this.victorySurfaceY = this.levelData.sanctuaryBottomY;
 
     this.ballShieldMesh.visible = this.hasShield;
     this.ballGroup.position.set(0, this.ballY, BALL_ORBIT_RADIUS);
@@ -399,6 +497,7 @@ export class BuzKuyusuGame {
 
     this.ui.hideModals();
     this.pausedByShop = false;
+    this.pausedByUser = false;
     this.ui.updateHUD(this.score, this.highScore, this.currentLevel);
     this.ui.updateFloorsDescended(
       0,
@@ -406,9 +505,10 @@ export class BuzKuyusuGame {
       this.runTotalFloorsDescended,
       false
     );
+    this.ui.updateBonusStageBadge(false, 1);
     this.syncEffectUI();
     this.ui.updateProgress(0);
-    this.ui.updateStreak(0);
+    this.ui.updateStreak(0, 0);
   }
 
   private syncEffectUI(): void {
@@ -430,8 +530,12 @@ export class BuzKuyusuGame {
     this.loadLevel(this.currentLevel + 1, true);
   }
 
-  private addScore(points: number): void {
-    this.score += points;
+  private addScore(points: number, countTowardLevelBase = true): void {
+    const rounded = Math.floor(points);
+    this.score += rounded;
+    if (countTowardLevelBase) {
+      this.levelScoreEarned += rounded;
+    }
     if (this.score > this.highScore) {
       this.highScore = this.score;
       this.newRecordInRun = true;
@@ -454,6 +558,22 @@ export class BuzKuyusuGame {
 
   private getLocalBallAngle(): number {
     return ((-this.towerAngle) % TAU + TAU) % TAU;
+  }
+
+  /** Final Kulesindeki kendi kendine dönen bonus katmanlarının küre altındaki gerçek yerel açısı */
+  private getBonusFloorLocalAngle(bFloor: BonusFloorData): number {
+    return (((-(this.towerAngle + bFloor.spinOffset)) % TAU) + TAU) % TAU;
+  }
+
+  private advanceSpinningBonusFloors(dt: number): void {
+    for (const bFloor of this.levelData.bonusFloors) {
+      if (bFloor.passed || bFloor.spinSpeed === 0) continue;
+      bFloor.spinOffset = (bFloor.spinOffset + bFloor.spinSpeed * dt) % TAU;
+      const bGroup = this.bonusFloorGroups[bFloor.bonusIndex];
+      if (bGroup) {
+        bGroup.rotation.y = bFloor.spinOffset;
+      }
+    }
   }
 
   private addFrostDecal(floorIndex: number, localAngle: number): void {
@@ -480,44 +600,119 @@ export class BuzKuyusuGame {
     fGroup.add(decal);
   }
 
+  /**
+   * Kürenin 3 Evrim Formuna (Form 1: 3+ kat, Form 2: 8+ kat, Form 3: 15+ kat)
+   * göre görünümünü, halesini, kuyruk konisini, plazma halkalarını ve güneş tacını günceller.
+   */
   private updateBallChargeVisuals(): void {
     this.ballShieldMesh.visible = this.hasShield;
 
     if (this.drillFloorsRemaining > 0) {
       this.assets.ballMaterial.color.set('#fde047');
       this.assets.ballMaterial.emissive.set('#f59e0b');
-      this.assets.ballMaterial.emissiveIntensity = 1.1;
+      this.assets.ballMaterial.emissiveIntensity = 1.15;
       this.assets.ballAuraMaterial.color.set('#fde047');
       this.assets.ballAuraMaterial.opacity = 0.55;
       this.ballLight.color.set('#fde047');
-      this.ballLight.intensity = 3.2;
+      this.ballLight.intensity = 3.4;
+
+      this.evoVisuals.tailCone.visible = true;
+      this.evoVisuals.tailMat.color.set('#fde047');
+      this.evoVisuals.tailMat.opacity = 0.48;
+      this.evoVisuals.tailCone.scale.set(1.2, 1.6, 1.2);
+      this.evoVisuals.gyroRing1.visible = true;
+      this.evoVisuals.gyroRing2.visible = true;
+      this.evoVisuals.gyroMat.color.set('#2df8c5');
+      this.evoVisuals.coronaCrown.visible = false;
       return;
     }
 
     const skin = this.skinStore.getActiveSkin();
-    this.assets.ballAuraMaterial.color.set('#2df8c5');
-    this.ballLight.color.set(skin.trailColor);
 
-    const charged = this.streak >= 3;
-    if (charged) {
+    if (this.currentForm === 3) {
+      // 3. FORM (15+ Kat): SÜPERNOVA METEORU (Akkor Altın-Kızıl Güneş + Korona Tacı + Dev Kuyruk)
+      this.assets.ballMaterial.color.set('#ffffff');
+      this.assets.ballMaterial.emissive.set('#ff6b00');
+      this.assets.ballMaterial.emissiveIntensity = 1.35;
+      this.assets.ballAuraMaterial.color.set('#fde047');
+      this.assets.ballAuraMaterial.opacity = 0.62;
+      this.ballLight.color.set('#fde047');
+      this.ballLight.intensity = 4.2;
+
+      this.evoVisuals.tailCone.visible = true;
+      this.evoVisuals.tailMat.color.set('#ff7b00');
+      this.evoVisuals.tailMat.opacity = 0.55;
+      this.evoVisuals.tailCone.scale.set(1.38, 1.9, 1.38);
+
+      this.evoVisuals.gyroRing1.visible = true;
+      this.evoVisuals.gyroRing2.visible = true;
+      this.evoVisuals.gyroMat.color.set('#fde047');
+
+      this.evoVisuals.coronaCrown.visible = true;
+      this.evoVisuals.coronaMat.color.set('#fde047');
+    } else if (this.currentForm === 2) {
+      // 2. FORM (8-14 Kat): FIRTINA KÜRESİ (Elektrik Moru/Pembe + Çift Plazma Jiroskop Halkası)
+      this.assets.ballMaterial.color.set('#f5d0fe');
+      this.assets.ballMaterial.emissive.set('#c026d3');
+      this.assets.ballMaterial.emissiveIntensity = 1.12;
+      this.assets.ballAuraMaterial.color.set('#e879f9');
+      this.assets.ballAuraMaterial.opacity = 0.48;
+      this.ballLight.color.set('#e879f9');
+      this.ballLight.intensity = 3.2;
+
+      this.evoVisuals.tailCone.visible = true;
+      this.evoVisuals.tailMat.color.set('#d946ef');
+      this.evoVisuals.tailMat.opacity = 0.44;
+      this.evoVisuals.tailCone.scale.set(1.15, 1.48, 1.15);
+
+      this.evoVisuals.gyroRing1.visible = true;
+      this.evoVisuals.gyroRing2.visible = true;
+      this.evoVisuals.gyroMat.color.set('#e879f9');
+
+      this.evoVisuals.coronaCrown.visible = false;
+    } else if (this.currentForm === 1) {
+      // 1. FORM (3-7 Kat): BUZ KIRAN (Turkuaz Kutup Alevi + Süpersonik Koni)
       this.assets.ballMaterial.color.set('#7efce0');
       this.assets.ballMaterial.emissive.set('#2df8c5');
       this.assets.ballMaterial.emissiveIntensity = 0.95;
-      this.assets.ballAuraMaterial.opacity = 0.42;
+      this.assets.ballAuraMaterial.color.set('#2df8c5');
+      this.assets.ballAuraMaterial.opacity = 0.38;
+      this.ballLight.color.set('#2df8c5');
       this.ballLight.intensity = 2.4;
+
+      this.evoVisuals.tailCone.visible = true;
+      this.evoVisuals.tailMat.color.set('#2df8c5');
+      this.evoVisuals.tailMat.opacity = 0.34;
+      this.evoVisuals.tailCone.scale.set(0.95, 1.05, 0.95);
+
+      this.evoVisuals.gyroRing1.visible = false;
+      this.evoVisuals.gyroRing2.visible = false;
+      this.evoVisuals.coronaCrown.visible = false;
     } else {
+      // NORMAL FORM (0-2 Kat)
       this.assets.ballMaterial.color.set(skin.baseColor);
       this.assets.ballMaterial.emissive.set(skin.emissiveColor);
       this.assets.ballMaterial.emissiveIntensity = 0.4 + this.streak * 0.14;
+      this.assets.ballAuraMaterial.color.set('#2df8c5');
       this.assets.ballAuraMaterial.opacity = this.streak === 2 ? 0.14 : 0.0;
+      this.ballLight.color.set(skin.trailColor);
       this.ballLight.intensity = 0.4 + this.streak * 0.45;
+
+      this.evoVisuals.tailCone.visible = false;
+      this.evoVisuals.gyroRing1.visible = false;
+      this.evoVisuals.gyroRing2.visible = false;
+      this.evoVisuals.coronaCrown.visible = false;
     }
   }
 
-  /**
-   * Belirtilen kattaki tüm EMBER (kor) dilimlerini dondurup güvenli buza çevirir.
-   * Hem Dondurucu Dalga hem de Buzul Kalkanı koruduğunda kullanılır.
-   */
+  private resetStreakAndForms(): void {
+    this.streak = 0;
+    this.currentForm = 0;
+    this.formExtraSmashRemaining = 0;
+    this.ui.updateStreak(0, 0);
+    this.updateBallChargeVisuals();
+  }
+
   private freezeFloorEmbers(floor: FloorData): number {
     let frozenCount = 0;
     for (let s = 0; s < SECTOR_COUNT; s++) {
@@ -559,7 +754,7 @@ export class BuzKuyusuGame {
     this.sound.playFreezeWave();
     this.ui.spawnPopup(
       totalFrozenSlices > 0 ? 'KORLAR DONDU! (5 KAT)' : 'SIFIRIN ALTINDA! +40',
-      true
+      'smash'
     );
     if (totalFrozenSlices === 0) {
       this.addScore(40 * this.currentLevel);
@@ -570,11 +765,17 @@ export class BuzKuyusuGame {
     this.particles.emitBurst(wavePos, 16, '#ffffff', 5.2, 1.0, 8);
   }
 
-  /**
-   * 5 güç türünü ve katlardaki kutup kristallerini kontrol eder.
-   */
+  private advanceOrbitingPickups(stepDt: number): void {
+    for (const entry of this.pickupVisuals) {
+      if (entry.floor.passed || entry.floor.powerUp?.collected) continue;
+      entry.currentAngle =
+        (((entry.currentAngle + entry.orbitSpeed * stepDt) % TAU) + TAU) % TAU;
+      entry.group.position.x = BALL_ORBIT_RADIUS * Math.sin(entry.currentAngle);
+      entry.group.position.z = BALL_ORBIT_RADIUS * Math.cos(entry.currentAngle);
+    }
+  }
+
   private checkCollectibles(localAngle: number, dt: number): void {
-    // 1. Güç kristalleri
     for (const entry of this.pickupVisuals) {
       const pu = entry.floor.powerUp;
       if (!pu || pu.collected || entry.floor.passed) continue;
@@ -582,8 +783,8 @@ export class BuzKuyusuGame {
       const pickupY = entry.floor.y + 0.54;
       if (Math.abs(this.ballY - pickupY) > 0.68) continue;
 
-      const dAngle = shortestAngleDiff(localAngle, entry.centerAngle);
-      if (dAngle <= SECTOR_ANGLE * 0.72) {
+      const dAngle = shortestAngleDiff(localAngle, entry.currentAngle);
+      if (dAngle <= SECTOR_ANGLE * 0.76) {
         pu.collected = true;
         if (entry.group.parent) {
           entry.group.parent.remove(entry.group);
@@ -594,17 +795,16 @@ export class BuzKuyusuGame {
         switch (pu.type) {
           case 'AVALANCHE_DRILL': {
             this.drillFloorsRemaining += pu.drillFloors;
-            this.streak = 0;
-            this.ui.updateStreak(0);
+            this.resetStreakAndForms();
             this.ballVy = DRILL_FALL_SPEED;
-            this.ui.spawnPopup(`ÇIĞ DALIŞI! (${this.drillFloorsRemaining} KAT)`, true);
+            this.ui.spawnPopup(`ÇIĞ DALIŞI! (${this.drillFloorsRemaining} KAT)`, 'form3');
             this.sound.playPowerUpPickup();
             this.particles.emitBurst(worldPickupPos, 20, '#fde047', 5.8, 1.25, 12);
             break;
           }
           case 'ICE_SHIELD': {
             this.hasShield = true;
-            this.ui.spawnPopup('BUZUL KALKANI AKTİF!', true);
+            this.ui.spawnPopup('BUZUL KALKANI AKTİF!', 'smash');
             this.sound.playPowerUpPickup();
             this.particles.emitBurst(worldPickupPos, 18, '#38bdf8', 5.2, 1.2, 12);
             break;
@@ -615,14 +815,14 @@ export class BuzKuyusuGame {
           }
           case 'SLOW_TIME': {
             this.slowTimeRemaining = 5.5;
-            this.ui.spawnPopup('BUZ ZAMANI! (AĞIR ÇEKİM)', true);
+            this.ui.spawnPopup('BUZ ZAMANI! (AĞIR ÇEKİM)', 'form2');
             this.sound.playPowerUpPickup();
             this.particles.emitBurst(worldPickupPos, 18, '#c084fc', 5.0, 1.2, 10);
             break;
           }
           case 'MAGNET': {
             this.magnetTimeRemaining = 8.0;
-            this.ui.spawnPopup('KUTUP MIKNATISI AKTİF!', true);
+            this.ui.spawnPopup('KUTUP MIKNATISI AKTİF!', 'form2');
             this.sound.playPowerUpPickup();
             this.particles.emitBurst(worldPickupPos, 18, '#f472b6', 5.0, 1.2, 10);
             break;
@@ -634,7 +834,6 @@ export class BuzKuyusuGame {
       }
     }
 
-    // 2. Kutup Kristalleri (normal temas + Mıknatıs çekimi)
     for (const cEntry of this.crystalVisuals) {
       if (cEntry.crystal.collected) continue;
 
@@ -644,8 +843,7 @@ export class BuzKuyusuGame {
         const cY = cEntry.floor.y + cEntry.crystal.yOffset;
         const dy = Math.abs(this.ballY - cY);
 
-        // Mıknatıs aktifse 5.5 birim yakındaki tüm kristalleri söküp küreye uçur!
-        if (this.magnetTimeRemaining > 0 && dy < 5.6) {
+        if (this.magnetTimeRemaining > 0 && dy < 5.8) {
           cEntry.magnetized = true;
           const worldPos = new THREE.Vector3();
           cEntry.mesh.getWorldPosition(worldPos);
@@ -658,13 +856,15 @@ export class BuzKuyusuGame {
           continue;
         }
 
-        if (dy <= 0.65 && shortestAngleDiff(localAngle, cEntry.centerAngle) <= SECTOR_ANGLE * 0.72) {
+        if (
+          dy <= 0.72 &&
+          shortestAngleDiff(localAngle, cEntry.centerAngle) <= SECTOR_ANGLE * 0.76
+        ) {
           this.collectCrystalEntry(cEntry);
         }
       }
     }
 
-    // Uçarak küreye gelen mıknatıslı kristalleri güncelle
     if (this.flyingMagnetCrystals.length > 0) {
       const targetPos = this.ballGroup.position;
       for (let i = this.flyingMagnetCrystals.length - 1; i >= 0; i--) {
@@ -676,14 +876,13 @@ export class BuzKuyusuGame {
         }
         const dir = new THREE.Vector3().subVectors(targetPos, fc.mesh.position);
         const dist = dir.length();
-        if (dist < 0.42) {
+        if (dist < 0.45) {
           this.collectCrystalEntry(fc);
           this.scene.remove(fc.mesh);
           this.flyingMagnetCrystals.splice(i, 1);
         } else {
           dir.normalize();
-          const pullSpeed = 16.5;
-          fc.mesh.position.addScaledVector(dir, Math.min(dist, pullSpeed * dt));
+          fc.mesh.position.addScaledVector(dir, Math.min(dist, 17.5 * dt));
           fc.mesh.rotation.y += dt * 10;
         }
       }
@@ -699,7 +898,7 @@ export class BuzKuyusuGame {
 
     const newBalance = this.skinStore.addCrystals(1);
     this.ui.updateCrystals(newBalance);
-    this.addScore(8 * this.currentLevel);
+    this.addScore(10 * this.currentLevel);
     this.sound.playCrystalCollect();
     this.particles.emitBurst(this.ballGroup.position, 8, '#2df8c5', 3.6, 0.85, 10);
   }
@@ -708,7 +907,6 @@ export class BuzKuyusuGame {
     floor.passed = true;
     this.recordFloorDescended();
 
-    // Kattaki alınmamış kristal varsa dalış sırasında otomatik topla
     for (const cEntry of this.crystalVisuals) {
       if (cEntry.floor.index === floor.index && !cEntry.crystal.collected) {
         this.collectCrystalEntry(cEntry);
@@ -733,7 +931,6 @@ export class BuzKuyusuGame {
     this.syncEffectUI();
 
     if (this.drillFloorsRemaining === 0) {
-      // Kuyu dibine gelinmediyse yukarı zıpla
       if (floor.index < this.levelData.floors.length - 1) {
         this.ballY = floor.y + BALL_RADIUS;
         this.ballVy = BOUNCE_VELOCITY * 1.05;
@@ -747,44 +944,103 @@ export class BuzKuyusuGame {
     return false;
   }
 
+  /**
+   * Küre boşluktan geçtikçe seriyi artırır ve 3. / 8. / 15. katlarda yeni forma evrimleştirir!
+   */
   private onPassFloorThroughGap(floor: FloorData): void {
     floor.passed = true;
     this.recordFloorDescended();
     this.streak++;
 
-    const floorPoints = (10 + Math.min(this.streak, 6) * 4) * this.currentLevel;
+    const prevForm = this.currentForm;
+    const nextForm = computeStreakForm(this.streak);
+    this.currentForm = nextForm;
+
+    // Form yükseldikçe kat başına kazanılan dopamin puanı da katlanır!
+    const formMultiplier =
+      nextForm === 3 ? 3.5 : nextForm === 2 ? 2.2 : nextForm === 1 ? 1.4 : 1.0;
+    const floorPoints = Math.round(
+      (10 + Math.min(this.streak, 18) * 3) * this.currentLevel * formMultiplier
+    );
     this.addScore(floorPoints);
 
-    this.ui.updateStreak(this.streak);
-    this.ui.spawnPopup(`+${floorPoints}`, false);
+    this.ui.updateStreak(this.streak, this.currentForm);
+
+    if (nextForm > prevForm && nextForm !== 0) {
+      // YENİ FORM EVRİMİ PATLAMASI!
+      this.sound.playFormEvolution(nextForm);
+      const pos = this.ballGroup.position;
+      if (nextForm === 1) {
+        this.ui.spawnPopup('1. FORM: BUZ KIRAN!', 'smash');
+        this.particles.emitBurst(pos, 20, '#2df8c5', 5.6, 1.2, 10);
+      } else if (nextForm === 2) {
+        this.ui.spawnPopup('2. FORM: FIRTINA KÜRESİ!', 'form2');
+        this.particles.emitBurst(pos, 28, '#e879f9', 6.8, 1.4, 10);
+        this.shakeIntensity = Math.max(this.shakeIntensity, 0.2);
+      } else if (nextForm === 3) {
+        this.ui.spawnPopup('3. FORM: SÜPERNOVA!', 'form3');
+        this.particles.emitBurst(pos, 36, '#fde047', 7.8, 1.6, 9);
+        this.particles.emitBurst(pos, 20, '#ff5e1a', 6.5, 1.35, 9);
+        this.shakeIntensity = Math.max(this.shakeIntensity, 0.28);
+      }
+    } else {
+      const style =
+        nextForm === 3 ? 'form3' : nextForm === 2 ? 'form2' : 'normal';
+      this.ui.spawnPopup(`+${floorPoints}`, style);
+      this.sound.playPassFloor(this.streak);
+    }
+
     this.updateBallChargeVisuals();
-    this.sound.playPassFloor(this.streak);
 
     const fGroup = this.floorGroups[floor.index];
     if (fGroup) {
-      this.particles.launchFloorSlices(fGroup, this.towerAngle, false);
+      this.particles.launchFloorSlices(fGroup, this.towerAngle, nextForm >= 2);
     }
   }
 
-  private onSmashFloor(floor: FloorData): void {
+  /**
+   * Evrimleşmiş küre bir zemine çarptığında:
+   * - Form 1 (3-7 kat): 1 kat kırar ve zıplar
+   * - Form 2 (8-14 kat): Arka arkaya 2 kat kırar!
+   * - Form 3 (15+ kat): Arka arkaya 3 katı yerle bir eder!
+   */
+  private onEvolvedSmashFloor(floor: FloorData): boolean {
+    if (this.formExtraSmashRemaining === 0 && this.currentForm > 0) {
+      // İlk çarpışma anı: forma göre kaç ekstra kat deleceğini ve bonusu hesapla
+      const formAtImpact = this.currentForm;
+      const streakAtImpact = this.streak;
+      this.formExtraSmashRemaining =
+        formAtImpact === 3 ? 2 : formAtImpact === 2 ? 1 : 0;
+
+      const smashBonus =
+        formAtImpact === 3
+          ? (180 + streakAtImpact * 12) * this.currentLevel
+          : formAtImpact === 2
+            ? (95 + streakAtImpact * 8) * this.currentLevel
+            : (35 + streakAtImpact * 5) * this.currentLevel;
+
+      this.addScore(smashBonus);
+
+      if (formAtImpact === 3) {
+        this.ui.spawnPopup(`SÜPERNOVA DARBESİ! +${smashBonus}`, 'form3');
+      } else if (formAtImpact === 2) {
+        this.ui.spawnPopup(`FIRTINA YIKIMI! +${smashBonus}`, 'form2');
+      } else {
+        this.ui.spawnPopup(`BUZ KIRAN! +${smashBonus}`, 'smash');
+      }
+    } else if (this.formExtraSmashRemaining > 0) {
+      this.formExtraSmashRemaining--;
+    }
+
     floor.passed = true;
     this.recordFloorDescended();
 
-    const bonusMultiplier = Math.max(1, this.streak - 1);
-    const smashBonus = 25 * this.currentLevel * bonusMultiplier;
-    this.addScore(smashBonus);
-
-    const title = SMASH_TITLES[Math.min(SMASH_TITLES.length - 1, this.streak - 3)];
-    this.ui.spawnPopup(`${title} +${smashBonus}`, true);
-
-    this.streak = 0;
-    this.ui.updateStreak(0);
-    this.updateBallChargeVisuals();
-
-    this.ballY = floor.y + BALL_RADIUS;
-    this.ballVy = BOUNCE_VELOCITY;
-    this.squashFactor = 0.52;
-    this.shakeIntensity = 0.28;
+    const burstCol =
+      this.currentForm === 3
+        ? '#fde047'
+        : this.currentForm === 2
+          ? '#e879f9'
+          : '#2df8c5';
 
     const fGroup = this.floorGroups[floor.index];
     if (fGroup) {
@@ -792,16 +1048,30 @@ export class BuzKuyusuGame {
     }
 
     const impactPos = new THREE.Vector3(0, floor.y + 0.1, BALL_ORBIT_RADIUS);
-    this.particles.emitBurst(impactPos, 24, '#2df8c5', 6.5, 1.35, 18);
-    this.particles.emitBurst(impactPos, 14, '#7dd3fc', 5.0, 1.1, 16);
+    this.particles.emitBurst(impactPos, 24, burstCol, 6.8, 1.4, 18);
+    this.particles.emitBurst(impactPos, 12, '#ffffff', 5.2, 1.1, 16);
+    this.shakeIntensity = Math.max(this.shakeIntensity, 0.3);
     this.sound.playSmashFloor();
+
+    if (this.formExtraSmashRemaining > 0 && floor.index < this.levelData.floors.length - 1) {
+      // Bir sonraki katı da delmek üzere hızla aşağı devam et!
+      this.ballVy = -22.5;
+      return false;
+    }
+
+    // Kırış tamamlandı, yukarı sek ve formu sıfırla
+    this.resetStreakAndForms();
+    this.ballY = floor.y + BALL_RADIUS;
+    this.ballVy = BOUNCE_VELOCITY * 1.04;
+    this.squashFactor = 0.5;
+    return true;
   }
 
   private findSliceCoveringSector(
-    floor: FloorData,
+    slices: ContiguousSlice[],
     sector: number
   ): ContiguousSlice | null {
-    for (const slice of floor.slices) {
+    for (const slice of slices) {
       if (slice.broken) continue;
       for (let k = 0; k < slice.span; k++) {
         if (modSector(slice.startSector + k) === sector) {
@@ -812,10 +1082,6 @@ export class BuzKuyusuGame {
     return null;
   }
 
-  /**
-   * Güvenli buz veya Çatlak İnce Buz üzerine iniş.
-   * Çatlak ince buzda 1. sekmede çatlar, 2. sekmede kırılıp boşluk açar!
-   */
   private onSafeOrCrackedBounce(
     floor: FloorData,
     localAngle: number,
@@ -825,13 +1091,11 @@ export class BuzKuyusuGame {
     this.ballVy = BOUNCE_VELOCITY;
     this.squashFactor = 0.58;
 
-    if (this.streak > 0) {
-      this.streak = 0;
-      this.ui.updateStreak(0);
-      this.updateBallChargeVisuals();
+    if (this.streak > 0 || this.formExtraSmashRemaining > 0) {
+      this.resetStreakAndForms();
     }
 
-    const slice = this.findSliceCoveringSector(floor, hitSector);
+    const slice = this.findSliceCoveringSector(floor.slices, hitSector);
     if (slice && slice.type === 'CRACKED' && !slice.broken) {
       slice.hits++;
       const fGroup = this.floorGroups[floor.index];
@@ -854,7 +1118,6 @@ export class BuzKuyusuGame {
         this.sound.playIceCrack();
         return;
       } else {
-        // 2. zıplama: ince buz tamamen kırılır ve altında yeni bir boşluk açılır!
         slice.broken = true;
         for (let k = 0; k < slice.span; k++) {
           floor.sectors[modSector(slice.startSector + k)] = 'GAP';
@@ -863,7 +1126,7 @@ export class BuzKuyusuGame {
           this.particles.launchSingleSlice(sliceMesh, this.towerAngle);
         }
         this.particles.emitBurst(impactPos, 18, '#67e8f9', 5.0, 1.1, 16);
-        this.ui.spawnPopup('İNCE BUZ KIRILDI!', false);
+        this.ui.spawnPopup('İNCE BUZ KIRILDI!', 'normal');
         this.sound.playSmashFloor();
         return;
       }
@@ -881,14 +1144,11 @@ export class BuzKuyusuGame {
     this.sound.playBounce();
   }
 
-  /**
-   * Kor dilimine temas: Kalkan varsa koru dondurup hayat kurtarır, yoksa Oyun Bitti!
-   */
   private onHitEmber(floor: FloorData): void {
     if (this.hasShield) {
       this.hasShield = false;
       this.freezeFloorEmbers(floor);
-      this.updateBallChargeVisuals();
+      this.resetStreakAndForms();
       this.syncEffectUI();
 
       this.ballY = floor.y + BALL_RADIUS;
@@ -899,7 +1159,7 @@ export class BuzKuyusuGame {
       const savePos = new THREE.Vector3(0, floor.y + 0.1, BALL_ORBIT_RADIUS);
       this.particles.emitBurst(savePos, 22, '#38bdf8', 6.0, 1.25, 14);
       this.particles.emitBurst(savePos, 14, '#ffffff', 4.6, 1.0, 14);
-      this.ui.spawnPopup('KALKAN KORUDU!', true);
+      this.ui.spawnPopup('KALKAN KORUDU!', 'smash');
       this.sound.playShieldSave();
       return;
     }
@@ -908,6 +1168,7 @@ export class BuzKuyusuGame {
     this.drillFloorsRemaining = 0;
     this.slowTimeRemaining = 0;
     this.magnetTimeRemaining = 0;
+    this.resetStreakAndForms();
     this.syncEffectUI();
 
     this.ballY = floor.y + BALL_RADIUS;
@@ -930,96 +1191,252 @@ export class BuzKuyusuGame {
   }
 
   /**
-   * Tüm normal katlar geçildiğinde kürenin kombo/dalış enerjisine göre
-   * 2x, 3x veya 5x çarpan halkalarına doğru final inişini başlatır.
+   * Normal kuyunun sonundaki Bitiş Çizgisi geçildiğinde çağrılır.
+   * Oyuncu artık ölmez; aşağıdaki boşluklu ve engelli 2x..6x bonus katlarında
+   * engellere çarpmadan indikçe bütün bölüm puanını 2x, 3x, 4x, 5x, 6x katlar!
    */
-  private beginFinaleDrop(): void {
+  private enterBonusStage(): void {
     if (this.phase !== 'PLAYING') return;
 
-    if (this.drillFloorsRemaining > 0 || this.streak >= 4) {
-      this.finaleTargetMultiplier = 5;
-    } else if (this.streak >= 2) {
-      this.finaleTargetMultiplier = 3;
-    } else {
-      this.finaleTargetMultiplier = 2;
+    // Bitiş çizgisine yüksek seriyle girildiyse ekstra seri ödülünü taban puana dahil et!
+    if (this.streak >= 3) {
+      this.addScore(this.streak * 15 * this.currentLevel, true);
     }
 
-    this.phase = 'FINALE_DROP';
+    this.currentBonusMultiplier = 1;
+    this.phase = 'BONUS_STAGE';
+
+    // Bonus katmanlarını oyuncu bizzat boşluklardan geçirerek oynasın diye otomatik deliciyi kapat
     this.drillFloorsRemaining = 0;
     this.slowTimeRemaining = 0;
+    this.resetStreakAndForms();
     this.syncEffectUI();
     this.ui.updateProgress(1);
-    this.ballVy = Math.min(this.ballVy, -19.5);
-  }
+    this.ui.updateBonusStageBadge(true, 1);
 
-  private stepFinaleDrop(dt: number): void {
-    this.ballVy = Math.max(-22.0, this.ballVy - GRAVITY * dt);
-    this.ballY += this.ballVy * dt;
-    if (this.ballY < this.lowestBallY) {
-      this.lowestBallY = this.ballY;
+    // Kontrollü bir hızla ilk bonus katına in
+    this.ballVy = Math.max(-13.5, Math.min(-8.0, this.ballVy));
+
+    // Final Kulesi atmosferine geçiş (derin kozmik çivit gece)
+    this.renderer.setClearColor('#09061e', 1);
+    if (this.scene.fog instanceof THREE.Fog) {
+      this.scene.fog.color.set('#09061e');
     }
 
-    const nextBottom = this.ballY - BALL_RADIUS;
+    const gatePos = new THREE.Vector3(0, this.levelData.finishLineY, BALL_ORBIT_RADIUS);
+    this.particles.emitBurst(gatePos, 28, '#2df8c5', 6.5, 1.3, 12);
+    this.particles.emitBurst(gatePos, 20, '#fde047', 5.8, 1.2, 12);
+    this.ui.spawnPopup(`FİNAL KULESİ! (${MAX_BONUS_MULTIPLIER}x HEDEF)`, 'form3');
+    this.sound.playFinishLineCross();
+  }
 
-    for (let i = 0; i < this.levelData.multiplierRings.length; i++) {
-      const mRing: MultiplierRingData = this.levelData.multiplierRings[i];
-      if (mRing.broken) continue;
+  /**
+   * Final Kulesinde (2x..20x) hem oyuncunun döndürmesi hem de halkaların kendi dönüşüyle
+   * yan duvar teması kontrolü. Engellere temas öldürmez, mevcut çarpanla zafer ekranını açar!
+   */
+  private applyBonusRotationAndSideCheck(deltaAngle: number): void {
+    const prevTowerAngle = this.towerAngle;
+    this.towerAngle += deltaAngle;
 
-      if (nextBottom <= mRing.y) {
-        if (mRing.multiplier < this.finaleTargetMultiplier && mRing.breakable) {
-          // Daha yüksek çarpana inmek için bu çarpan halkasını parçala!
-          mRing.broken = true;
-          const mGroup = this.multiplierGroups[i];
-          if (mGroup) {
-            this.particles.launchFloorSlices(mGroup, this.towerAngle, true);
+    const ballBottom = this.ballY - BALL_RADIUS;
+    const ballTop = this.ballY + BALL_RADIUS;
+    const sideHalfAngle = 0.085;
+
+    for (const bFloor of this.levelData.bonusFloors) {
+      if (bFloor.passed) continue;
+      const floorTop = bFloor.y;
+      const floorBot = bFloor.y - FLOOR_THICKNESS;
+
+      if (ballBottom < floorTop - 0.04 && ballTop > floorBot + 0.04) {
+        const localAngle = this.getBonusFloorLocalAngle(bFloor);
+        const cType = bFloor.sectors[angleToSector(localAngle)];
+        const lType = bFloor.sectors[angleToSector(localAngle - sideHalfAngle)];
+        const rType = bFloor.sectors[angleToSector(localAngle + sideHalfAngle)];
+
+        if (cType !== 'GAP' || lType !== 'GAP' || rType !== 'GAP') {
+          if (cType === 'EMBER' || lType === 'EMBER' || rType === 'EMBER') {
+            this.finishLevelVictory(bFloor.y);
+            return;
           }
-          const burstColor = mRing.multiplier === 2 ? '#38bdf8' : '#c084fc';
-          const hitPos = new THREE.Vector3(0, mRing.y + 0.1, BALL_ORBIT_RADIUS);
-          this.particles.emitBurst(hitPos, 24, burstColor, 6.6, 1.3, 16);
-          this.shakeIntensity = 0.25;
-          this.sound.playSmashFloor();
-          this.ui.spawnPopup(`${mRing.multiplier}x AŞILDI!`, true);
-        } else {
-          // Hedef çarpan halkasına (2x, 3x veya 5x) kondu!
-          this.completeLevelOnMultiplier(mRing);
+          if (deltaAngle !== 0) {
+            this.towerAngle = prevTowerAngle;
+            this.input.resetMomentum();
+          }
           break;
         }
       }
     }
+
+    this.towerGroup.rotation.y = this.towerAngle;
   }
 
-  private completeLevelOnMultiplier(mRing: MultiplierRingData): void {
+  /**
+   * Bitiş Çizgisi sonrası ayrı Final Kulesi (2x -> 20x) döngüsü.
+   * 20x'e yaklaştıkça halkalar daha hızlı döner ve düşüş temposu kademeli hızlanır!
+   */
+  private stepBonusStage(dt: number): void {
+    this.advanceSpinningBonusFloors(dt);
+
+    const rotDelta = this.input.consumeRotationDelta(dt, true);
+    this.applyBonusRotationAndSideCheck(rotDelta);
+    if (this.phase !== 'BONUS_STAGE') return;
+
+    // 20x'e yaklaştıkça düşüş temposu ve heyecan her katmanda kademeli artar
+    const finaleIntensity =
+      (this.currentBonusMultiplier - 1) / Math.max(1, MAX_BONUS_MULTIPLIER - 1);
+    const stepGravity = GRAVITY * (1 + finaleIntensity * 0.28);
+    const maxBonusFall = -13.8 - finaleIntensity * 3.5;
+
+    const prevY = this.ballY;
+    this.ballVy = Math.max(maxBonusFall, this.ballVy - stepGravity * dt);
+    this.ballY += this.ballVy * dt;
+
+    if (this.ballY < this.lowestBallY) {
+      this.lowestBallY = this.ballY;
+    }
+
+    const prevBottom = prevY - BALL_RADIUS;
+    const nextBottom = this.ballY - BALL_RADIUS;
+
+    if (this.ballVy < 0) {
+      for (const bFloor of this.levelData.bonusFloors) {
+        if (bFloor.passed) continue;
+
+        const floorLocalAngle = this.getBonusFloorLocalAngle(bFloor);
+
+        if (prevBottom >= bFloor.y - 0.03 && nextBottom <= bFloor.y) {
+          const hit = this.evaluateLanding(bFloor.sectors, floorLocalAngle);
+
+          if (hit.type === 'GAP') {
+            if (nextBottom <= bFloor.y - 0.1) {
+              this.onPassBonusFloor(bFloor);
+            }
+          } else if (hit.type === 'SAFE') {
+            this.ballY = bFloor.y + BALL_RADIUS;
+            this.ballVy = BOUNCE_VELOCITY * (1 + finaleIntensity * 0.08);
+            this.squashFactor = 0.58;
+            this.particles.emitBurst(
+              new THREE.Vector3(0, bFloor.y + 0.05, BALL_ORBIT_RADIUS),
+              8,
+              '#fef08a',
+              2.9,
+              0.8,
+              15
+            );
+            this.sound.playBounce();
+            break;
+          } else {
+            this.finishLevelVictory(bFloor.y);
+            return;
+          }
+        } else if (nextBottom < bFloor.y - 0.1) {
+          this.onPassBonusFloor(bFloor);
+        }
+      }
+    }
+
+    // 20x katmanını da geçip en alttaki Altın Mühür tabanına ulaştı!
+    if (
+      this.phase === 'BONUS_STAGE' &&
+      this.ballY - BALL_RADIUS <= this.levelData.sanctuaryBottomY
+    ) {
+      for (const bFloor of this.levelData.bonusFloors) {
+        if (!bFloor.passed) {
+          this.onPassBonusFloor(bFloor);
+        }
+      }
+      this.finishLevelVictory(this.levelData.sanctuaryBottomY);
+    }
+
+    this.updateBonusShadowPosition();
+
+    this.trailTimer += dt;
+    if (this.trailTimer >= 0.032 && this.ballVy < -1.5) {
+      this.trailTimer = 0;
+      this.particles.emitTrail(
+        this.ballGroup.position,
+        this.currentBonusMultiplier >= 14
+          ? 'form3'
+          : this.currentBonusMultiplier >= 7
+            ? 'form2'
+            : 'normal',
+        this.currentBonusMultiplier >= 10 ? '#fde047' : '#2df8c5'
+      );
+    }
+  }
+
+  private onPassBonusFloor(bFloor: BonusFloorData): void {
+    bFloor.passed = true;
+    this.currentBonusMultiplier = bFloor.multiplier;
+
+    this.ui.updateBonusStageBadge(true, this.currentBonusMultiplier);
+    this.ui.spawnPopup(
+      `${bFloor.multiplier}x ÇARPAN!`,
+      bFloor.multiplier >= 12 ? 'form3' : bFloor.multiplier >= 6 ? 'form2' : 'smash'
+    );
+    this.sound.playBonusLayerPass(bFloor.multiplier);
+
+    const bGroup = this.bonusFloorGroups[bFloor.bonusIndex];
+    if (bGroup) {
+      this.particles.launchFloorSlices(
+        bGroup,
+        this.towerAngle + bFloor.spinOffset,
+        true
+      );
+    }
+
+    const burstPos = new THREE.Vector3(0, bFloor.y + 0.08, BALL_ORBIT_RADIUS);
+    this.particles.emitBurst(burstPos, 22, '#fde047', 6.2, 1.3, 14);
+    this.shakeIntensity = Math.max(this.shakeIntensity, 0.2);
+  }
+
+  private finishLevelVictory(surfaceY: number): void {
     this.phase = 'LEVEL_COMPLETE';
-    this.landedMultiplierY = mRing.y;
-    this.ballY = mRing.y + BALL_RADIUS;
-    this.ballVy = BOUNCE_VELOCITY * 1.12;
+    this.victorySurfaceY = surfaceY;
+    this.ballY = surfaceY + BALL_RADIUS;
+    this.ballVy = BOUNCE_VELOCITY * 1.1;
     this.squashFactor = 0.54;
+
+    this.ui.updateBonusStageBadge(false, this.currentBonusMultiplier);
     this.updateBallChargeVisuals();
 
-    const mult = mRing.multiplier;
-    const clearBonus = 50 * this.currentLevel * mult;
-    const bonusCrystals = mult === 5 ? 8 : mult === 3 ? 5 : 3;
+    // Temel Skor ve Çarpan hesabı (localStorage'a anında güvenli kayıt, ekranda yavaşça sayarak gösterim)
+    const baseScore = this.levelScoreEarned;
+    const mult = this.currentBonusMultiplier;
+    const extraBonusPoints = baseScore * (mult - 1);
 
-    this.addScore(clearBonus);
+    const totalBeforeMult = this.score;
+    const highBeforeMult = this.highScore;
+
+    this.score = totalBeforeMult + extraBonusPoints;
+    if (this.score > this.highScore) {
+      this.highScore = this.score;
+      this.newRecordInRun = true;
+      this.ui.saveHighScore(this.highScore);
+    }
+
+    const bonusCrystals = 2 + mult * 2;
     const totalCrystals = this.skinStore.addCrystals(bonusCrystals);
     this.ui.updateCrystals(totalCrystals);
-    this.ui.spawnPopup(`${mult}x BONUS! +${clearBonus}`, true);
 
     this.ui.saveLevel(this.currentLevel + 1);
 
-    const winPos = new THREE.Vector3(0, mRing.y + 0.2, BALL_ORBIT_RADIUS);
-    this.particles.emitBurst(winPos, 28, '#fde047', 7.0, 1.35, 13);
+    const winPos = new THREE.Vector3(0, surfaceY + 0.2, BALL_ORBIT_RADIUS);
+    this.particles.emitBurst(winPos, 30, '#fde047', 7.0, 1.35, 13);
     this.particles.emitBurst(winPos, 22, '#2df8c5', 6.0, 1.25, 13);
     this.sound.playLevelComplete(mult);
 
-    this.ui.showLevelComplete(
-      this.currentLevel,
-      mult,
+    this.ui.showLevelComplete({
+      level: this.currentLevel,
+      baseScore,
+      multiplier: mult,
       bonusCrystals,
-      this.score,
-      this.runTotalFloorsDescended,
-      this.highScore
-    );
+      totalBeforeMult,
+      totalAfterMult: this.score,
+      highBeforeMult,
+      highAfterMult: this.highScore,
+      runFloorsDescended: this.runTotalFloorsDescended
+    });
   }
 
   private applyRotationWithSideCollision(deltaAngle: number): void {
@@ -1027,7 +1444,7 @@ export class BuzKuyusuGame {
     const prevTowerAngle = this.towerAngle;
     this.towerAngle += deltaAngle;
 
-    if (this.drillFloorsRemaining > 0) {
+    if (this.drillFloorsRemaining > 0 || this.formExtraSmashRemaining > 0) {
       this.towerGroup.rotation.y = this.towerAngle;
       return;
     }
@@ -1048,8 +1465,8 @@ export class BuzKuyusuGame {
         const rType = floor.sectors[angleToSector(localAngle + sideHalfAngle)];
 
         if (cType !== 'GAP' || lType !== 'GAP' || rType !== 'GAP') {
-          if (this.streak >= 3) {
-            this.onSmashFloor(floor);
+          if (this.currentForm >= 1) {
+            this.onEvolvedSmashFloor(floor);
             return;
           }
           if (cType === 'EMBER' || lType === 'EMBER' || rType === 'EMBER') {
@@ -1067,20 +1484,20 @@ export class BuzKuyusuGame {
   }
 
   private evaluateLanding(
-    floor: FloorData,
+    sectors: SectorType[],
     localAngle: number
   ): { type: SectorType; sector: number } {
     const edgeHalfAngle = 0.085;
     const centerSec = angleToSector(localAngle);
-    const center = floor.sectors[centerSec];
+    const center = sectors[centerSec];
     if (center !== 'GAP') {
       return { type: center, sector: centerSec };
     }
 
     const leftSec = angleToSector(localAngle - edgeHalfAngle);
     const rightSec = angleToSector(localAngle + edgeHalfAngle);
-    const left = floor.sectors[leftSec];
-    const right = floor.sectors[rightSec];
+    const left = sectors[leftSec];
+    const right = sectors[rightSec];
 
     if (left === 'GAP' && right === 'GAP') {
       return { type: 'GAP', sector: centerSec };
@@ -1094,8 +1511,14 @@ export class BuzKuyusuGame {
     return { type: 'EMBER', sector: left === 'EMBER' ? leftSec : rightSec };
   }
 
+  private getMaxFallSpeedForForm(): number {
+    if (this.currentForm === 3) return -21.8;
+    if (this.currentForm === 2) return -19.2;
+    if (this.currentForm === 1) return -17.0;
+    return -14.5;
+  }
+
   private stepGameplay(dt: number): void {
-    // Süreli güç sayaçlarını gerçek zamanla (dt) güncelle
     let timersDirty = false;
     if (this.slowTimeRemaining > 0) {
       this.slowTimeRemaining = Math.max(0, this.slowTimeRemaining - dt);
@@ -1109,7 +1532,6 @@ export class BuzKuyusuGame {
       this.syncEffectUI();
     }
 
-    // 1. Kule döndürme her zaman tam tepki hızında (Buz Zamanı aktifken bile parmak gecikmez!)
     const rotDelta = this.input.consumeRotationDelta(dt, this.phase === 'PLAYING');
     if (rotDelta !== 0 && this.phase === 'PLAYING') {
       this.applyRotationWithSideCollision(rotDelta);
@@ -1118,18 +1540,29 @@ export class BuzKuyusuGame {
       this.towerGroup.rotation.y = this.towerAngle;
     }
 
+    const physDt =
+      this.slowTimeRemaining > 0 &&
+      this.drillFloorsRemaining === 0 &&
+      this.formExtraSmashRemaining === 0
+        ? dt * 0.56
+        : dt;
+
+    // Ana oyunda Bitiş Çizgisine yaklaşırken de aşağıdaki Final Kulesi halkaları döner görünür
+    this.advanceSpinningBonusFloors(dt);
+
+    // Katlardaki toplanabilir güçleri orta buz sütunu etrafında kendi katlarında döndür
+    this.advanceOrbitingPickups(physDt);
+
     const preMoveAngle = this.getLocalBallAngle();
     this.checkCollectibles(preMoveAngle, dt);
-
-    // 2. Küre dikey hareketi (Buz Zamanı aktifken yerçekimi ve düşüş %56 hızında ağır çekim!)
-    const physDt =
-      this.slowTimeRemaining > 0 && this.drillFloorsRemaining === 0 ? dt * 0.56 : dt;
 
     const prevY = this.ballY;
     if (this.drillFloorsRemaining > 0) {
       this.ballVy = DRILL_FALL_SPEED;
+    } else if (this.formExtraSmashRemaining > 0) {
+      this.ballVy = -22.5;
     } else {
-      const maxFall = this.streak >= 3 ? MAX_CHARGED_FALL_SPEED : MAX_FALL_SPEED;
+      const maxFall = this.getMaxFallSpeedForForm();
       this.ballVy = Math.max(maxFall, this.ballVy - GRAVITY * physDt);
     }
     this.ballY += this.ballVy * physDt;
@@ -1140,7 +1573,6 @@ export class BuzKuyusuGame {
 
     this.checkCollectibles(localAngle, dt);
 
-    // 3. Süpürmeli (swept) kat çarpışma kontrolü
     if (this.ballVy < 0) {
       for (const floor of this.levelData.floors) {
         if (floor.passed) continue;
@@ -1148,23 +1580,30 @@ export class BuzKuyusuGame {
         if (this.drillFloorsRemaining > 0) {
           if (nextBottom <= floor.y) {
             const stoppedDrill = this.onDrillThroughFloor(floor);
-            if (stoppedDrill) {
-              break;
-            }
+            if (stoppedDrill) break;
+          }
+          continue;
+        }
+
+        // Form 2 veya Form 3 çarpışmasının çoklu kat delme devamı
+        if (this.formExtraSmashRemaining > 0) {
+          if (nextBottom <= floor.y) {
+            const stoppedSmash = this.onEvolvedSmashFloor(floor);
+            if (stoppedSmash) break;
           }
           continue;
         }
 
         if (prevBottom >= floor.y - 0.03 && nextBottom <= floor.y) {
-          const hit = this.evaluateLanding(floor, localAngle);
+          const hit = this.evaluateLanding(floor.sectors, localAngle);
 
           if (hit.type === 'GAP') {
             if (nextBottom <= floor.y - 0.1) {
               this.onPassFloorThroughGap(floor);
             }
-          } else if (this.streak >= 3) {
-            this.onSmashFloor(floor);
-            break;
+          } else if (this.currentForm >= 1) {
+            const stopped = this.onEvolvedSmashFloor(floor);
+            if (stopped) break;
           } else if (isSafeSector(hit.type)) {
             this.onSafeOrCrackedBounce(floor, localAngle, hit.sector);
             break;
@@ -1178,56 +1617,69 @@ export class BuzKuyusuGame {
       }
     }
 
-    // 4. Tüm normal katlar geçildiyse veya finishY hizasına inildiyse Çarpan Halkaları finaline geç!
+    // Bitiş Çizgisine ulaşma kontrolü -> Bonus Etabına geç!
     if (this.phase === 'PLAYING') {
       const allFloorsPassed = this.levelData.floors.every((f) => f.passed);
-      if (allFloorsPassed || this.ballY - BALL_RADIUS <= this.levelData.finishY + 0.15) {
+      if (
+        allFloorsPassed &&
+        this.ballY - BALL_RADIUS <= this.levelData.finishLineY + 0.25
+      ) {
+        this.enterBonusStage();
+      } else if (this.ballY - BALL_RADIUS <= this.levelData.finishLineY) {
         for (const floor of this.levelData.floors) {
           if (!floor.passed) {
-            if (this.drillFloorsRemaining > 0) {
-              this.onDrillThroughFloor(floor);
-            } else {
-              this.onPassFloorThroughGap(floor);
-            }
+            this.onPassFloorThroughGap(floor);
           }
         }
-        this.beginFinaleDrop();
+        this.enterBonusStage();
       }
     }
 
     if (this.ballY < this.lowestBallY) {
       this.lowestBallY = this.ballY;
     }
-    const totalDepth = Math.max(1, Math.abs(this.levelData.finishY));
+    const totalDepth = Math.max(1, Math.abs(this.levelData.finishLineY));
     const progress = Math.max(0, Math.min(1, -this.lowestBallY / totalDepth));
     this.ui.updateProgress(progress);
 
     this.updateShadowPosition(localAngle);
 
-    // 5. Kutup / Görünüm izi parçacıkları
+    // Forma özel parçacık kuyruğu
     this.trailTimer += dt;
     const isDrill = this.drillFloorsRemaining > 0;
-    const isCharged = this.streak >= 3;
-    const trailInterval = isDrill ? 0.014 : isCharged ? 0.022 : 0.05;
+    const trailInterval =
+      isDrill || this.currentForm === 3
+        ? 0.012
+        : this.currentForm === 2
+          ? 0.018
+          : this.currentForm === 1
+            ? 0.025
+            : 0.05;
+
     if (this.trailTimer >= trailInterval && this.ballVy < -1.5) {
       this.trailTimer = 0;
       const skinTrail = this.skinStore.getActiveSkin().trailColor;
-      this.particles.emitTrail(
-        this.ballGroup.position,
-        isDrill ? 'drill' : isCharged ? 'charged' : 'normal',
-        skinTrail
-      );
+      const trailMode = isDrill
+        ? 'drill'
+        : this.currentForm === 3
+          ? 'form3'
+          : this.currentForm === 2
+            ? 'form2'
+            : this.currentForm === 1
+              ? 'form1'
+              : 'normal';
+      this.particles.emitTrail(this.ballGroup.position, trailMode, skinTrail);
     }
   }
 
   private updateShadowPosition(localAngle: number): void {
-    if (this.drillFloorsRemaining > 0 || this.phase === 'FINALE_DROP') {
+    if (this.drillFloorsRemaining > 0) {
       this.shadowMesh.visible = false;
       return;
     }
 
-    let surfaceY = this.levelData.finishY;
-    let foundSurface = true;
+    let surfaceY = this.levelData.sanctuaryBottomY;
+    let foundSurface = false;
 
     for (const floor of this.levelData.floors) {
       if (floor.passed) continue;
@@ -1235,6 +1687,38 @@ export class BuzKuyusuGame {
         const secType = floor.sectors[angleToSector(localAngle)];
         if (secType !== 'GAP') {
           surfaceY = floor.y;
+          foundSurface = true;
+        }
+        break;
+      }
+    }
+
+    if (!foundSurface) {
+      this.shadowMesh.visible = false;
+      return;
+    }
+
+    const heightDiff = Math.max(0, this.ballY - BALL_RADIUS - surfaceY);
+    if (heightDiff > 4.0) {
+      this.shadowMesh.visible = false;
+    } else {
+      this.shadowMesh.visible = true;
+      this.shadowMesh.position.y = surfaceY + 0.015;
+      this.shadowMesh.scale.setScalar(Math.max(0.35, 1.0 - heightDiff * 0.25));
+    }
+  }
+
+  private updateBonusShadowPosition(): void {
+    let surfaceY = this.levelData.sanctuaryBottomY;
+    let foundSurface = true;
+
+    for (const bFloor of this.levelData.bonusFloors) {
+      if (bFloor.passed) continue;
+      if (bFloor.y <= this.ballY - BALL_RADIUS + 0.05) {
+        const floorLocalAngle = this.getBonusFloorLocalAngle(bFloor);
+        const secType = bFloor.sectors[angleToSector(floorLocalAngle)];
+        if (secType !== 'GAP') {
+          surfaceY = bFloor.y;
           foundSurface = true;
         } else {
           foundSurface = false;
@@ -1254,8 +1738,7 @@ export class BuzKuyusuGame {
     } else {
       this.shadowMesh.visible = true;
       this.shadowMesh.position.y = surfaceY + 0.015;
-      const s = Math.max(0.35, 1.0 - heightDiff * 0.25);
-      this.shadowMesh.scale.setScalar(s);
+      this.shadowMesh.scale.setScalar(Math.max(0.35, 1.0 - heightDiff * 0.25));
     }
   }
 
@@ -1276,21 +1759,40 @@ export class BuzKuyusuGame {
 
     this.squashFactor += (1.0 - this.squashFactor) * Math.min(1, dt * 16);
     const stretchVel =
-      this.phase === 'PLAYING' || this.phase === 'FINALE_DROP'
-        ? Math.min(0.32, Math.abs(this.ballVy) * 0.014)
+      this.phase === 'PLAYING' || this.phase === 'BONUS_STAGE'
+        ? Math.min(0.34, Math.abs(this.ballVy) * 0.014)
         : 0;
     const scaleY = this.squashFactor * (1 + stretchVel);
     const scaleXZ = (2.0 - this.squashFactor) * (1 - stretchVel * 0.42);
 
     this.ballMesh.scale.set(scaleXZ, scaleY, scaleXZ);
-    this.ballMesh.rotation.x += dt * 2.4;
-    this.ballMesh.rotation.z -= dt * 1.3;
+    this.ballMesh.rotation.x += dt * (2.4 + this.currentForm * 1.8);
+    this.ballMesh.rotation.z -= dt * 1.4;
 
-    const auraPulse = 1.0 + Math.sin(this.elapsed * 14) * 0.14;
+    // 3 Evrim formunun animasyonları (Halka dönüşü, Güneş tacı nabzı, Kuyruk titreşimi)
+    const auraPulse = 1.0 + Math.sin(this.elapsed * (12 + this.currentForm * 4)) * 0.14;
     this.ballAuraMesh.scale.setScalar(
-      this.drillFloorsRemaining > 0 ? auraPulse * 1.18 : auraPulse
+      this.currentForm === 3 || this.drillFloorsRemaining > 0
+        ? auraPulse * 1.28
+        : auraPulse
     );
-    this.ballAuraMesh.rotation.y -= dt * 4.2;
+    this.ballAuraMesh.rotation.y -= dt * 4.5;
+
+    if (this.evoVisuals.tailCone.visible) {
+      this.evoVisuals.tailCone.rotation.y += dt * 8.0;
+    }
+    if (this.evoVisuals.gyroRing1.visible) {
+      this.evoVisuals.gyroRing1.rotation.x += dt * 7.5;
+      this.evoVisuals.gyroRing1.rotation.y += dt * 5.2;
+      this.evoVisuals.gyroRing2.rotation.y -= dt * 8.4;
+      this.evoVisuals.gyroRing2.rotation.z += dt * 6.0;
+    }
+    if (this.evoVisuals.coronaCrown.visible) {
+      const crownScale = 1.0 + Math.sin(this.elapsed * 20) * 0.18;
+      this.evoVisuals.coronaCrown.scale.setScalar(crownScale);
+      this.evoVisuals.coronaCrown.rotation.y += dt * 6.5;
+      this.evoVisuals.coronaCrown.rotation.z -= dt * 4.8;
+    }
 
     if (this.ballShieldMesh.visible) {
       this.ballShieldMesh.rotation.y += dt * 2.6;
@@ -1299,11 +1801,29 @@ export class BuzKuyusuGame {
 
     this.ballGroup.position.y = this.ballY;
 
+    // Form yükseldikçe hız tüneli hissi veren dinamik FOV (54° -> 62°)
+    const targetFov =
+      this.drillFloorsRemaining > 0
+        ? 61.5
+        : this.currentForm === 3
+          ? 62.0
+          : this.currentForm === 2
+            ? 58.8
+            : this.currentForm === 1
+              ? 56.2
+              : 54.0;
+    if (Math.abs(targetFov - this.currentFov) > 0.03) {
+      this.currentFov += (targetFov - this.currentFov) * Math.min(1, dt * 6.5);
+      this.camera.fov = this.currentFov;
+      this.camera.updateProjectionMatrix();
+      this.updateCameraDistance();
+    }
+
     if (this.phase === 'LEVEL_COMPLETE') {
       this.ballVy -= GRAVITY * dt;
       this.ballY += this.ballVy * dt;
-      if (this.ballY - BALL_RADIUS <= this.landedMultiplierY) {
-        this.ballY = this.landedMultiplierY + BALL_RADIUS;
+      if (this.ballY - BALL_RADIUS <= this.victorySurfaceY) {
+        this.ballY = this.victorySurfaceY + BALL_RADIUS;
         this.ballVy = BOUNCE_VELOCITY * 0.85;
         this.squashFactor = 0.68;
       }
@@ -1313,7 +1833,7 @@ export class BuzKuyusuGame {
 
     const desiredTargetY = Math.min(this.cameraTargetY, this.lowestBallY);
     const camFollowSpeed =
-      this.drillFloorsRemaining > 0 || this.phase === 'FINALE_DROP' ? 15.5 : 8.5;
+      this.drillFloorsRemaining > 0 || this.currentForm >= 2 ? 15.5 : 9.5;
     this.cameraTargetY +=
       (desiredTargetY - this.cameraTargetY) * Math.min(1, dt * camFollowSpeed);
 
@@ -1345,12 +1865,12 @@ export class BuzKuyusuGame {
       this.lastTime = now;
       const dt = Math.min(0.045, Math.max(0.0001, rawDt));
 
-      if (!this.pausedByShop) {
+      if (!this.pausedByShop && !this.pausedByUser) {
         this.elapsed += dt;
         if (this.phase === 'PLAYING') {
           this.stepGameplay(dt);
-        } else if (this.phase === 'FINALE_DROP') {
-          this.stepFinaleDrop(dt);
+        } else if (this.phase === 'BONUS_STAGE') {
+          this.stepBonusStage(dt);
         }
         this.updateVisualsAndCamera(dt);
       }
