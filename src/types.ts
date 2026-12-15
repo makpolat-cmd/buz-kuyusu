@@ -3,6 +3,7 @@ export type SectorType = 'GAP' | 'SAFE' | 'CRACKED' | 'EMBER';
 export const SECTOR_COUNT = 12;
 export const SECTOR_ANGLE = (Math.PI * 2) / SECTOR_COUNT; // 30 derece
 export const MAX_BONUS_MULTIPLIER = 20;
+export const TOTAL_MAP_LEVELS = 30;
 
 export type StreakForm = 0 | 1 | 2 | 3;
 

@@ -29,14 +29,18 @@ import {
   SECTOR_ANGLE,
   SECTOR_COUNT,
   SectorType,
-  StreakForm
+  StreakForm,
+  TOTAL_MAP_LEVELS
 } from './types';
 import { UIManager } from './ui';
 
 const TAU = Math.PI * 2;
-const GRAVITY = 28.0;
-const BOUNCE_VELOCITY = 8.45;
-const DRILL_FALL_SPEED = -23.5;
+// Düşüş hızı %100'den %80'e ölçeklendi (zıplama tepe yüksekliği H = v²/(2g) sabit kalacak şekilde:
+// tüm dikey hızlar ×0.80, yerçekimi ivmesi ×0.64)
+const SPEED_SCALE = 0.8;
+const GRAVITY = 28.0 * SPEED_SCALE * SPEED_SCALE; // 17.92
+const BOUNCE_VELOCITY = 8.45 * SPEED_SCALE; // 6.76
+const DRILL_FALL_SPEED = -23.5 * SPEED_SCALE; // -18.8
 
 interface PickupVisualEntry {
   floor: FloorData;
@@ -115,6 +119,7 @@ export class BuzKuyusuGame {
   private phase: GamePhase = 'PLAYING';
   private pausedByShop = false;
   private pausedByUser = false;
+  private pausedByMap = true;
 
   private currentLevel = 1;
   private score = 0;
@@ -235,6 +240,14 @@ export class BuzKuyusuGame {
         this.pausedByUser = paused;
         this.input.resetMomentum();
       },
+      onMapToggle: (open) => {
+        this.pausedByMap = open;
+        this.input.resetMomentum();
+      },
+      onSelectLevelFromMap: (levelNumber) => {
+        this.sound.unlock();
+        this.loadLevel(levelNumber, false);
+      },
       onTallyTick: (progress) => {
         this.sound.playTallyTick(progress);
       },
@@ -245,7 +258,7 @@ export class BuzKuyusuGame {
 
     this.sound = new SoundEngine(this.ui.loadMuted());
     this.highScore = this.ui.loadHighScore();
-    this.currentLevel = this.ui.loadSavedLevel();
+    this.currentLevel = this.ui.loadMaxUnlockedLevel();
 
     this.input = new InputController(canvas, () => {
       this.sound.unlock();
@@ -256,6 +269,7 @@ export class BuzKuyusuGame {
     this.onResize();
 
     this.loadLevel(this.currentLevel, false);
+    this.ui.openMap(this.currentLevel);
   }
 
   private updateCameraDistance(): void {
@@ -307,8 +321,7 @@ export class BuzKuyusuGame {
   private loadLevel(levelNumber: number, keepRunState: boolean): void {
     this.clearTowerMeshes();
 
-    this.currentLevel = levelNumber;
-    this.ui.saveLevel(this.currentLevel);
+    this.currentLevel = Math.max(1, Math.min(TOTAL_MAP_LEVELS, levelNumber));
 
     if (!keepRunState) {
       this.score = 0;
@@ -527,6 +540,11 @@ export class BuzKuyusuGame {
 
   private advanceToNextLevel(): void {
     this.sound.unlock();
+    if (this.currentLevel >= TOTAL_MAP_LEVELS) {
+      this.ui.hideModals();
+      this.ui.openMap(TOTAL_MAP_LEVELS);
+      return;
+    }
     this.loadLevel(this.currentLevel + 1, true);
   }
 
@@ -1055,7 +1073,7 @@ export class BuzKuyusuGame {
 
     if (this.formExtraSmashRemaining > 0 && floor.index < this.levelData.floors.length - 1) {
       // Bir sonraki katı da delmek üzere hızla aşağı devam et!
-      this.ballVy = -22.5;
+      this.ballVy = -22.5 * SPEED_SCALE;
       return false;
     }
 
@@ -1214,8 +1232,8 @@ export class BuzKuyusuGame {
     this.ui.updateProgress(1);
     this.ui.updateBonusStageBadge(true, 1);
 
-    // Kontrollü bir hızla ilk bonus katına in
-    this.ballVy = Math.max(-13.5, Math.min(-8.0, this.ballVy));
+    // Kontrollü bir hızla ilk bonus katına in (%80 hız ölçeğine uygun)
+    this.ballVy = Math.max(-13.5 * SPEED_SCALE, Math.min(-8.0 * SPEED_SCALE, this.ballVy));
 
     // Final Kulesi atmosferine geçiş (derin kozmik çivit gece)
     this.renderer.setClearColor('#09061e', 1);
@@ -1281,11 +1299,11 @@ export class BuzKuyusuGame {
     this.applyBonusRotationAndSideCheck(rotDelta);
     if (this.phase !== 'BONUS_STAGE') return;
 
-    // 20x'e yaklaştıkça düşüş temposu ve heyecan her katmanda kademeli artar
+    // 20x'e yaklaştıkça düşüş temposu yumuşakça hızlanır (%80 hız ölçeğinde ve daha rahat kontrol edilebilir)
     const finaleIntensity =
       (this.currentBonusMultiplier - 1) / Math.max(1, MAX_BONUS_MULTIPLIER - 1);
-    const stepGravity = GRAVITY * (1 + finaleIntensity * 0.28);
-    const maxBonusFall = -13.8 - finaleIntensity * 3.5;
+    const stepGravity = GRAVITY * (1 + finaleIntensity * 0.16);
+    const maxBonusFall = (-13.2 - finaleIntensity * 2.2) * SPEED_SCALE;
 
     const prevY = this.ballY;
     this.ballVy = Math.max(maxBonusFall, this.ballVy - stepGravity * dt);
@@ -1419,7 +1437,11 @@ export class BuzKuyusuGame {
     const totalCrystals = this.skinStore.addCrystals(bonusCrystals);
     this.ui.updateCrystals(totalCrystals);
 
-    this.ui.saveLevel(this.currentLevel + 1);
+    // Bu bölümün en iyi çarpan rekorunu kaydet ve sıradaki bölümü haritada aç (1 -> 30)
+    this.ui.recordLevelBestMultiplier(this.currentLevel, mult);
+    if (this.currentLevel < TOTAL_MAP_LEVELS) {
+      this.ui.unlockLevelUpTo(this.currentLevel + 1);
+    }
 
     const winPos = new THREE.Vector3(0, surfaceY + 0.2, BALL_ORBIT_RADIUS);
     this.particles.emitBurst(winPos, 30, '#fde047', 7.0, 1.35, 13);
@@ -1512,10 +1534,10 @@ export class BuzKuyusuGame {
   }
 
   private getMaxFallSpeedForForm(): number {
-    if (this.currentForm === 3) return -21.8;
-    if (this.currentForm === 2) return -19.2;
-    if (this.currentForm === 1) return -17.0;
-    return -14.5;
+    if (this.currentForm === 3) return -21.8 * SPEED_SCALE;
+    if (this.currentForm === 2) return -19.2 * SPEED_SCALE;
+    if (this.currentForm === 1) return -17.0 * SPEED_SCALE;
+    return -14.5 * SPEED_SCALE;
   }
 
   private stepGameplay(dt: number): void {
@@ -1560,7 +1582,7 @@ export class BuzKuyusuGame {
     if (this.drillFloorsRemaining > 0) {
       this.ballVy = DRILL_FALL_SPEED;
     } else if (this.formExtraSmashRemaining > 0) {
-      this.ballVy = -22.5;
+      this.ballVy = -22.5 * SPEED_SCALE;
     } else {
       const maxFall = this.getMaxFallSpeedForForm();
       this.ballVy = Math.max(maxFall, this.ballVy - GRAVITY * physDt);
@@ -1865,7 +1887,7 @@ export class BuzKuyusuGame {
       this.lastTime = now;
       const dt = Math.min(0.045, Math.max(0.0001, rawDt));
 
-      if (!this.pausedByShop && !this.pausedByUser) {
+      if (!this.pausedByShop && !this.pausedByUser && !this.pausedByMap) {
         this.elapsed += dt;
         if (this.phase === 'PLAYING') {
           this.stepGameplay(dt);

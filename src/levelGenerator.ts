@@ -477,10 +477,10 @@ export function generateLevel(levelNumber: number, attemptSalt = 0): GeneratedLe
 
   // ============================================================================
   // FİNAL KULESİ: Bitiş Çizgisinden Sonra 2x -> 20x (19 Ayrı Katman!)
-  // Her katmanda (b = 0..18) zorluk kademeli ve hissedilir şekilde artar:
-  // - Boşluk genişliği: 5 dilimden (150°) -> 2 dilime (60°) iner
-  // - Engel (EMBER) sayısı: 1 engelden -> 8 engele çıkar (boşluk kenarlarını kuşatır)
-  // - Katman dönüş hızı (spinSpeed): 2x-3x sabit, 4x'ten 20x'e her katta hızlanarak döner!
+  // Her katmanda zorluk tatlı ve adil biçimde kademeli artar (daha ulaşılabilir!):
+  // - Boşluk genişliği: 5 dilimden (150°) başlar, yalnızca en son 18x-20x'te 2 dilime (60°) iner
+  // - Engel (EMBER) sayısı: 1 engelden -> en fazla 5 engele çıkar (bol güvenli sekme alanı kalır)
+  // - Katman dönüş hızı (spinSpeed): 2x-5x sabit, 6x'ten 20x'e yumuşakça hızlanarak döner
   // ============================================================================
   const finishLineY = -floorCount * FLOOR_SPACING;
   const totalBonusLayers = MAX_BONUS_MULTIPLIER - 1; // 19 katman (2x..20x)
@@ -494,23 +494,21 @@ export function generateLevel(levelNumber: number, attemptSalt = 0): GeneratedLe
     const progress = b / Math.max(1, totalBonusLayers - 1); // 0.0 (2x) -> 1.0 (20x)
     const bSectors: SectorType[] = new Array<SectorType>(SECTOR_COUNT).fill('SAFE');
 
-    // 1. Katmana göre daralan ana boşluk genişliği
+    // 1. Daha cömert ve kademeli daralan geçiş boşlukları
     let bGapWidth: number;
-    if (mult <= 3) {
-      bGapWidth = 5; // 150° çok geniş giriş
-    } else if (mult <= 6) {
-      bGapWidth = 4; // 120°
-    } else if (mult <= 11) {
-      bGapWidth = 3; // 90°
+    if (mult <= 5) {
+      bGapWidth = 5; // 150° çok ferah
+    } else if (mult <= 10) {
+      bGapWidth = 4; // 120° rahat geçiş
+    } else if (mult <= 17) {
+      bGapWidth = 3; // 90° dengeli geçiş
     } else {
-      bGapWidth = 2; // 60° hassas nişan (12x..20x)
+      bGapWidth = 2; // 60° yalnızca 18x, 19x, 20x zirve katlarında!
     }
 
-    // Yukarıdan aşağıya sarmal/zikzak kayma miktarı da 20x'e yaklaştıkça büyür
-    const minShift = mult <= 5 ? 1 : 2;
-    const maxExtraShift = mult <= 6 ? 2 : 3;
+    // Boşluklar arası açısal kayma yumuşatıldı ki art arda katman geçmek çok daha akıcı olsun
     const bShift =
-      (rng() < 0.5 ? 1 : -1) * (minShift + Math.floor(rng() * maxExtraShift));
+      (rng() < 0.5 ? 1 : -1) * (1 + Math.floor(rng() * (mult <= 10 ? 2 : 3)));
     const bGapStart = modSector(prevBonusGapCenter + bShift - Math.floor(bGapWidth / 2));
 
     for (let g = 0; g < bGapWidth; g++) {
@@ -518,8 +516,8 @@ export function generateLevel(levelNumber: number, attemptSalt = 0): GeneratedLe
     }
     const bGapCenter = modSector(bGapStart + Math.floor(bGapWidth / 2));
 
-    // Yalnızca ilk 3 çarpan katında (2x, 3x, 4x) karşıda küçük ek pencere olabilir
-    if (mult <= 4 && bGapWidth <= 4) {
+    // 2x..8x katmanlarında karşı tarafta ek bir 2 dilimlik yardımcı boşluk da bulunabilir
+    if (mult <= 8 && bGapWidth <= 4 && rng() < 0.65) {
       const secGap = modSector(bGapStart + 6);
       if (
         bSectors[modSector(secGap - 1)] !== 'GAP' &&
@@ -530,27 +528,31 @@ export function generateLevel(levelNumber: number, attemptSalt = 0): GeneratedLe
       }
     }
 
-    // 2. Her katmanda artan engel sayısı (2x'te 1 engel -> 20x'te 8 engel!)
-    // En az 2 dilim SAFE bırakılır ki sekip zamanlama yapmak her zaman mümkün olsun
-    const maxPossibleObstacles = Math.max(1, SECTOR_COUNT - bGapWidth - 2);
+    // 2. Daha dengeli engel sayısı: 2x'te 1 engel -> 20x'te en fazla 5 engel (en az 4-5 güvenli dilim kalır!)
+    const maxPossibleObstacles = Math.max(1, SECTOR_COUNT - bGapWidth - 4);
     const targetObstacles = Math.min(
       maxPossibleObstacles,
-      1 + Math.floor(progress * 7.4)
+      1 + Math.floor(progress * 4.4)
     );
 
     const obsCandidates: number[] = [];
     const eL = modSector(bGapStart - 1);
     const eR = modSector(bGapStart + bGapWidth);
 
-    // 6x'ten itibaren boşluk dudaklarına engel koyarak hassasiyet isteğini artır
-    if (mult >= 6) {
-      if (bSectors[eL] === 'SAFE') obsCandidates.push(eL);
-      if (bSectors[eR] === 'SAFE') obsCandidates.push(eR);
+    // Boşluğun yalnızca tek bir dudağına 12x'ten sonra engel yaklaşabilir; diğer taraf hep güvenli kalır!
+    if (mult >= 12) {
+      const guardedEdge = b % 2 === 0 ? eL : eR;
+      if (bSectors[guardedEdge] === 'SAFE') obsCandidates.push(guardedEdge);
     }
 
     const rest: number[] = [];
     for (let s = 0; s < SECTOR_COUNT; s++) {
-      if (bSectors[s] === 'SAFE' && (!obsCandidates.includes(s))) {
+      if (
+        bSectors[s] === 'SAFE' &&
+        s !== eL &&
+        s !== eR &&
+        !obsCandidates.includes(s)
+      ) {
         rest.push(s);
       }
     }
@@ -562,25 +564,22 @@ export function generateLevel(levelNumber: number, attemptSalt = 0): GeneratedLe
     }
     obsCandidates.push(...rest);
 
-    // Statik ilk katlarda (2x-4x) üst boşluğun tam altına engel koyma;
-    // dönen üst çarpan katlarında da en az 1 güvenli rota kalmasını sağla
     let placedObs = 0;
     for (const cand of obsCandidates) {
       if (placedObs >= targetObstacles) break;
-      if (mult <= 5 && prevBonusSectors[cand] === 'GAP') {
+      if (mult <= 7 && prevBonusSectors[cand] === 'GAP') {
         continue;
       }
 
       bSectors[cand] = 'EMBER';
 
-      // En az 2 SAFE dilimi kaldığından emin ol
       const safeRemaining = bSectors.filter((t) => t === 'SAFE').length;
-      if (safeRemaining < 2) {
+      if (safeRemaining < 4) {
         bSectors[cand] = 'SAFE';
         continue;
       }
 
-      if (mult <= 5) {
+      if (mult <= 7) {
         let routeOk = true;
         for (let s = 0; s < SECTOR_COUNT; s++) {
           if (prevBonusSectors[s] === 'GAP' && bSectors[s] === 'SAFE') {
@@ -599,18 +598,18 @@ export function generateLevel(levelNumber: number, attemptSalt = 0): GeneratedLe
       placedObs++;
     }
 
-    if (mult <= 5) {
+    if (mult <= 7) {
       repairPairTransition(prevBonusSectors, bSectors);
     } else {
       enforceMinimumGapWidth(bSectors);
     }
 
-    // 3. Her katmanda artan kendi ekseninde dönüş hızı (2x-3x sabit, 4x -> 20x hızlanan zıt yönlü halkalar!)
+    // 3. Yumuşatılmış halka dönüş hızı: 2x..5x sabit, 6x -> 20x arası 0.12'den 0.76 rad/sn'ye kademeli artış
     let spinSpeed = 0;
-    if (mult >= 4) {
-      const spinProgress = (mult - 3) / (MAX_BONUS_MULTIPLIER - 3); // 0.06 -> 1.0
+    if (mult >= 6) {
+      const spinProgress = (mult - 5) / (MAX_BONUS_MULTIPLIER - 5);
       const dir = b % 2 === 0 ? 1 : -1;
-      spinSpeed = dir * (0.16 + spinProgress * 1.24); // 0.23 rad/sn -> 1.40 rad/sn (20x!)
+      spinSpeed = dir * (0.12 + spinProgress * 0.64);
     }
 
     const bonusY = finishLineY - (b + 1) * BONUS_FLOOR_SPACING;

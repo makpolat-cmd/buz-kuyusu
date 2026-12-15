@@ -1,9 +1,74 @@
 import { BALL_SKINS, SkinStore } from './skins';
-import { BonusMultiplier, MAX_BONUS_MULTIPLIER, StreakForm } from './types';
+import {
+  BonusMultiplier,
+  MAX_BONUS_MULTIPLIER,
+  StreakForm,
+  TOTAL_MAP_LEVELS
+} from './types';
 
 const STORAGE_HIGH_SCORE = 'buz_kuyusu_en_yuksek_skor';
-const STORAGE_LEVEL = 'buz_kuyusu_bolum';
 const STORAGE_MUTED = 'buz_kuyusu_ses_kapali';
+const STORAGE_MAP_UNLOCKED = 'buz_kuyusu_harita_acik_bolum';
+const STORAGE_MAP_BEST_MULTS = 'buz_kuyusu_harita_carpanlar';
+
+function createArcticIslandSvg(variant: number): string {
+  const hasCabin = variant % 2 === 0;
+  return `
+    <svg viewBox="0 0 140 130" width="128" height="120" xmlns="http://www.w3.org/2000/svg">
+      <!-- Deniz dalga halkaları -->
+      <ellipse cx="70" cy="104" rx="58" ry="18" fill="none" stroke="rgba(186,230,253,0.42)" stroke-width="2.2"/>
+      <ellipse cx="70" cy="104" rx="48" ry="13" fill="rgba(12,45,84,0.35)" stroke="rgba(186,230,253,0.6)" stroke-width="1.8"/>
+      <!-- Kayalık ada tabanı -->
+      <polygon points="22,100 34,64 56,56 88,58 112,72 118,100 96,108 42,108" fill="#475569"/>
+      <polygon points="34,100 44,44 68,26 92,48 104,100" fill="#64748b"/>
+      <polygon points="68,26 92,48 104,100 72,104" fill="#334155"/>
+      <!-- Karlı tepe örtüsü ve turkuaz buzul yüzeyi -->
+      <polygon points="68,24 50,48 62,54 70,46 80,55 91,47" fill="#f0f9ff"/>
+      <polygon points="68,24 70,46 80,55 91,47" fill="#bae6fd"/>
+      <polygon points="26,98 35,84 58,82 88,84 112,96 95,105 44,105" fill="#10b981"/>
+      <polygon points="30,95 40,86 62,84 86,86 104,95" fill="#34d399"/>
+      <!-- Kutup çam ağaçları -->
+      <polygon points="43,66 36,84 50,84" fill="#065f46"/>
+      <polygon points="43,58 37,73 49,73" fill="#10b981"/>
+      <polygon points="56,70 50,86 62,86" fill="#047857"/>
+      ${
+        hasCabin
+          ? `
+        <!-- Kutup kulübesi ve sıcak pencere ışığı -->
+        <rect x="82" y="76" width="18" height="13" rx="2" fill="#78350f"/>
+        <polygon points="79,77 91,67 103,77" fill="#f8fafc"/>
+        <rect x="88" y="80" width="6" height="5" rx="1" fill="#fde047"/>
+      `
+          : `
+        <!-- Kutup kristali dikili taşı -->
+        <polygon points="90,60 84,84 96,84" fill="#38bdf8"/>
+        <polygon points="90,60 90,84 96,84" fill="#2df8c5"/>
+      `
+      }
+    </svg>
+  `;
+}
+
+function createHeroArrowSvg(): string {
+  return `
+    <svg viewBox="0 0 80 88" width="68" height="76" xmlns="http://www.w3.org/2000/svg">
+      <!-- 3B alt gölge katmanı -->
+      <path d="M40 8 L72 46 H54 V76 H26 V46 H8 Z" fill="#c2410c" transform="translate(0, 6)"/>
+      <!-- Parlak turuncu-altın ana ok gövdesi -->
+      <path d="M40 8 L72 46 H54 V76 H26 V46 H8 Z" fill="url(#arrowGrad)" stroke="#fef08a" stroke-width="2.5" stroke-linejoin="round"/>
+      <!-- Kar küresi / kaşif simgesi -->
+      <circle cx="40" cy="41" r="10" fill="#ffffff"/>
+      <circle cx="37" cy="38" r="3" fill="#bae6fd"/>
+      <path d="M29 58 C29 51, 51 51, 51 58 Z" fill="#ffffff"/>
+      <defs>
+        <linearGradient id="arrowGrad" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#fbbf24"/>
+          <stop offset="100%" stop-color="#f97316"/>
+        </linearGradient>
+      </defs>
+    </svg>
+  `;
+}
 
 export class UIManager {
   private elLevel: HTMLElement;
@@ -28,6 +93,20 @@ export class UIManager {
   private elPopupLayer: HTMLElement;
   private elDragHint: HTMLElement;
 
+  // 30 Bölümlük Harita öğeleri
+  private elMapScreen: HTMLElement;
+  private elMapViewport: HTMLElement;
+  private elMapWorld: HTMLElement;
+  private elMapSvg: SVGSVGElement;
+  private elMapIslands: HTMLElement;
+  private elMapNodes: HTMLElement;
+  private elMapUnlockedText: HTMLElement;
+  private elMapCrystals: HTMLElement;
+  private elMapPlayText: HTMLElement;
+  private btnHudMap: HTMLButtonElement;
+  private btnMapSkins: HTMLButtonElement;
+  private btnMapPlay: HTMLButtonElement;
+
   private elShopModal: HTMLElement;
   private elShopCrystals: HTMLElement;
   private elShopList: HTMLElement;
@@ -38,6 +117,7 @@ export class UIManager {
   private btnPause: HTMLButtonElement;
   private btnResume: HTMLButtonElement;
   private btnPauseRestart: HTMLButtonElement;
+  private btnPauseMap: HTMLButtonElement;
 
   private elGameOverModal: HTMLElement;
   private elGoScore: HTMLElement;
@@ -46,6 +126,7 @@ export class UIManager {
   private elGoLevel: HTMLElement;
   private elGoRecord: HTMLElement;
   private btnRetry: HTMLButtonElement;
+  private btnGoMap: HTMLButtonElement;
 
   private elLevelClearModal: HTMLElement;
   private elLcTitle: HTMLElement;
@@ -60,6 +141,7 @@ export class UIManager {
   private elLcFloors: HTMLElement;
   private elLcBest: HTMLElement;
   private btnNextLevel: HTMLButtonElement;
+  private btnLcMap: HTMLButtonElement;
 
   private btnSound: HTMLButtonElement;
   private iconSoundOn: HTMLElement;
@@ -69,10 +151,13 @@ export class UIManager {
   private onSkinChanged: () => void;
   private onShopToggle: (open: boolean) => void;
   private onPauseToggle: (paused: boolean) => void;
+  private onMapToggle: (open: boolean) => void;
+  private onSelectLevelFromMap: (levelNumber: number) => void;
   private onTallyTick: (progress: number) => void;
   private onTallyFinish: () => void;
 
   private hintHidden = false;
+  private mapDragMoved = false;
   private bumpTimer: number | null = null;
   private floorBumpTimer: number | null = null;
   private tallyDelayTimer: number | null = null;
@@ -87,6 +172,8 @@ export class UIManager {
       onSkinChanged: () => void;
       onShopToggle: (open: boolean) => void;
       onPauseToggle: (paused: boolean) => void;
+      onMapToggle: (open: boolean) => void;
+      onSelectLevelFromMap: (levelNumber: number) => void;
       onTallyTick: (progress: number) => void;
       onTallyFinish: () => void;
     }
@@ -95,6 +182,8 @@ export class UIManager {
     this.onSkinChanged = callbacks.onSkinChanged;
     this.onShopToggle = callbacks.onShopToggle;
     this.onPauseToggle = callbacks.onPauseToggle;
+    this.onMapToggle = callbacks.onMapToggle;
+    this.onSelectLevelFromMap = callbacks.onSelectLevelFromMap;
     this.onTallyTick = callbacks.onTallyTick;
     this.onTallyFinish = callbacks.onTallyFinish;
 
@@ -122,6 +211,20 @@ export class UIManager {
     this.elPopupLayer = this.mustGet('popup-layer');
     this.elDragHint = this.mustGet('drag-hint');
 
+    // Harita DOM referansları
+    this.elMapScreen = this.mustGet('map-screen');
+    this.elMapViewport = this.mustGet('map-viewport');
+    this.elMapWorld = this.mustGet('map-world');
+    this.elMapSvg = this.mustGet('map-svg-layer') as unknown as SVGSVGElement;
+    this.elMapIslands = this.mustGet('map-islands-layer');
+    this.elMapNodes = this.mustGet('map-nodes-layer');
+    this.elMapUnlockedText = this.mustGet('map-unlocked-text');
+    this.elMapCrystals = this.mustGet('map-crystals');
+    this.elMapPlayText = this.mustGet('map-play-text');
+    this.btnHudMap = this.mustGet('btn-map') as HTMLButtonElement;
+    this.btnMapSkins = this.mustGet('btn-map-skins') as HTMLButtonElement;
+    this.btnMapPlay = this.mustGet('btn-map-play') as HTMLButtonElement;
+
     this.elShopModal = this.mustGet('shop-modal');
     this.elShopCrystals = this.mustGet('shop-crystals');
     this.elShopList = this.mustGet('shop-list');
@@ -132,6 +235,7 @@ export class UIManager {
     this.btnPause = this.mustGet('btn-pause') as HTMLButtonElement;
     this.btnResume = this.mustGet('btn-resume') as HTMLButtonElement;
     this.btnPauseRestart = this.mustGet('btn-pause-restart') as HTMLButtonElement;
+    this.btnPauseMap = this.mustGet('btn-pause-map') as HTMLButtonElement;
 
     this.elGameOverModal = this.mustGet('gameover-modal');
     this.elGoScore = this.mustGet('go-score');
@@ -140,6 +244,7 @@ export class UIManager {
     this.elGoLevel = this.mustGet('go-level');
     this.elGoRecord = this.mustGet('gameover-record');
     this.btnRetry = this.mustGet('btn-retry') as HTMLButtonElement;
+    this.btnGoMap = this.mustGet('btn-go-map') as HTMLButtonElement;
 
     this.elLevelClearModal = this.mustGet('levelclear-modal');
     this.elLcTitle = this.mustGet('lc-title');
@@ -154,6 +259,7 @@ export class UIManager {
     this.elLcFloors = this.mustGet('lc-floors');
     this.elLcBest = this.mustGet('lc-best');
     this.btnNextLevel = this.mustGet('btn-next-level') as HTMLButtonElement;
+    this.btnLcMap = this.mustGet('btn-lc-map') as HTMLButtonElement;
 
     this.btnSound = this.mustGet('btn-sound') as HTMLButtonElement;
     this.iconSoundOn = this.mustGet('icon-sound-on');
@@ -161,6 +267,46 @@ export class UIManager {
 
     this.btnRetry.addEventListener('click', () => callbacks.onRetry());
     this.btnNextLevel.addEventListener('click', () => callbacks.onNextLevel());
+
+    // Haritayı açan tüm kısayollar (Üst çubuk, Duraklat menüsü, Oyun Bitti, Bölüm Sonu)
+    this.btnHudMap.addEventListener('click', () => {
+      if (
+        !this.elGameOverModal.classList.contains('hidden') ||
+        !this.elLevelClearModal.classList.contains('hidden') ||
+        !this.elShopModal.classList.contains('hidden')
+      ) {
+        return;
+      }
+      this.closePause();
+      this.openMap();
+    });
+
+    this.btnPauseMap.addEventListener('click', () => {
+      this.closePause();
+      this.openMap();
+    });
+
+    this.btnGoMap.addEventListener('click', () => {
+      this.hideModals();
+      this.openMap();
+    });
+
+    this.btnLcMap.addEventListener('click', () => {
+      this.hideModals();
+      this.openMap();
+    });
+
+    this.btnMapSkins.addEventListener('click', () => {
+      this.openShop();
+    });
+
+    this.btnMapPlay.addEventListener('click', () => {
+      const targetLvl = this.loadMaxUnlockedLevel();
+      this.closeMap();
+      this.onSelectLevelFromMap(targetLvl);
+    });
+
+    this.bindMapMouseDragScroll();
 
     this.btnShop.addEventListener('click', () => {
       if (
@@ -179,6 +325,7 @@ export class UIManager {
 
     this.btnPause.addEventListener('click', () => {
       if (
+        !this.elMapScreen.classList.contains('hidden') ||
         !this.elGameOverModal.classList.contains('hidden') ||
         !this.elLevelClearModal.classList.contains('hidden') ||
         !this.elShopModal.classList.contains('hidden')
@@ -214,6 +361,9 @@ export class UIManager {
           this.closeShop();
           return;
         }
+        if (!this.elMapScreen.classList.contains('hidden')) {
+          return;
+        }
         if (
           this.elGameOverModal.classList.contains('hidden') &&
           this.elLevelClearModal.classList.contains('hidden') &&
@@ -229,12 +379,17 @@ export class UIManager {
         }
       }
       if (e.key !== 'Enter' && e.key !== ' ') return;
-      if (!this.elPauseModal.classList.contains('hidden')) {
-        e.preventDefault();
-        this.closePause();
-      } else if (!this.elShopModal.classList.contains('hidden')) {
+      if (!this.elShopModal.classList.contains('hidden')) {
         e.preventDefault();
         this.closeShop();
+      } else if (!this.elMapScreen.classList.contains('hidden')) {
+        e.preventDefault();
+        const targetLvl = this.loadMaxUnlockedLevel();
+        this.closeMap();
+        this.onSelectLevelFromMap(targetLvl);
+      } else if (!this.elPauseModal.classList.contains('hidden')) {
+        e.preventDefault();
+        this.closePause();
       } else if (!this.elGameOverModal.classList.contains('hidden')) {
         e.preventDefault();
         callbacks.onRetry();
@@ -256,9 +411,251 @@ export class UIManager {
     return el;
   }
 
-  public isShopOpen(): boolean {
-    return !this.elShopModal.classList.contains('hidden');
+  /** Masaüstünde fareyle basılı tutup yukarı-aşağı sürükleyerek 30 bölümlük haritayı kaydırma */
+  private bindMapMouseDragScroll(): void {
+    let dragging = false;
+    let startY = 0;
+    let startScrollTop = 0;
+
+    this.elMapViewport.addEventListener('mousedown', (e: MouseEvent) => {
+      dragging = true;
+      this.mapDragMoved = false;
+      startY = e.clientY;
+      startScrollTop = this.elMapViewport.scrollTop;
+    });
+
+    window.addEventListener('mousemove', (e: MouseEvent) => {
+      if (!dragging) return;
+      const dy = e.clientY - startY;
+      if (Math.abs(dy) > 6) {
+        this.mapDragMoved = true;
+      }
+      this.elMapViewport.scrollTop = startScrollTop - dy;
+    });
+
+    window.addEventListener('mouseup', () => {
+      dragging = false;
+    });
   }
+
+  // ==========================================================================
+  // 30 BÖLÜMLÜK HARİTA KAYIT VE ÇİZİM SİSTEMİ
+  // ==========================================================================
+
+  public loadMaxUnlockedLevel(): number {
+    try {
+      const raw = localStorage.getItem(STORAGE_MAP_UNLOCKED);
+      const parsed = raw ? parseInt(raw, 10) : 1;
+      if (!Number.isFinite(parsed) || parsed < 1) return 1;
+      return Math.min(TOTAL_MAP_LEVELS, parsed);
+    } catch {
+      return 1;
+    }
+  }
+
+  public unlockLevelUpTo(levelNumber: number): number {
+    const clamped = Math.max(1, Math.min(TOTAL_MAP_LEVELS, Math.floor(levelNumber)));
+    const nextMax = Math.max(this.loadMaxUnlockedLevel(), clamped);
+    try {
+      localStorage.setItem(STORAGE_MAP_UNLOCKED, String(nextMax));
+    } catch {
+      // Yoksay
+    }
+    return nextMax;
+  }
+
+  public loadBestMultipliers(): Record<number, number> {
+    try {
+      const raw = localStorage.getItem(STORAGE_MAP_BEST_MULTS);
+      if (!raw) return {};
+      const parsed = JSON.parse(raw) as Record<string, unknown>;
+      const result: Record<number, number> = {};
+      for (const [k, v] of Object.entries(parsed)) {
+        const lvl = parseInt(k, 10);
+        if (Number.isFinite(lvl) && typeof v === 'number' && v >= 1) {
+          result[lvl] = v;
+        }
+      }
+      return result;
+    } catch {
+      return {};
+    }
+  }
+
+  public recordLevelBestMultiplier(levelNumber: number, mult: number): void {
+    const map = this.loadBestMultipliers();
+    const prev = map[levelNumber] ?? 0;
+    if (mult > prev) {
+      map[levelNumber] = mult;
+      try {
+        localStorage.setItem(STORAGE_MAP_BEST_MULTS, JSON.stringify(map));
+      } catch {
+        // Yoksay
+      }
+    }
+  }
+
+  public isMapOpen(): boolean {
+    return !this.elMapScreen.classList.contains('hidden');
+  }
+
+  public openMap(focusLevel?: number): void {
+    const maxUnlocked = this.loadMaxUnlockedLevel();
+    const targetFocus = focusLevel ?? maxUnlocked;
+    this.renderMapWorld(maxUnlocked);
+    this.elMapScreen.classList.remove('hidden');
+    this.onMapToggle(true);
+
+    // Harita açıldığında aktif/odak bölüme yumuşakça konumlan (1. bölüm en altta, 30. bölüm en üstte)
+    window.requestAnimationFrame(() => {
+      const stepY = 136;
+      const topPadding = 180;
+      const bottomPadding = 210;
+      const totalHeight = topPadding + (TOTAL_MAP_LEVELS - 1) * stepY + bottomPadding;
+      const nodeY =
+        totalHeight - bottomPadding - (targetFocus - 1) * stepY;
+      const viewportH = this.elMapViewport.clientHeight || window.innerHeight;
+      this.elMapViewport.scrollTop = Math.max(0, nodeY - viewportH * 0.62);
+    });
+  }
+
+  public closeMap(): void {
+    this.elMapScreen.classList.add('hidden');
+    this.onMapToggle(false);
+  }
+
+  private renderMapWorld(maxUnlocked: number): void {
+    const bestMults = this.loadBestMultipliers();
+    const completedCount = Object.keys(bestMults).length;
+    this.elMapUnlockedText.textContent =
+      completedCount >= TOTAL_MAP_LEVELS
+        ? `30 / 30 Bölüm Tamamlandı! ★`
+        : `${maxUnlocked} / ${TOTAL_MAP_LEVELS} Bölüm Açık`;
+    this.elMapPlayText.textContent = `BÖLÜM ${maxUnlocked} OYNA`;
+    this.elMapCrystals.textContent = String(this.skinStore.getCrystals());
+
+    const stepY = 136;
+    const topPadding = 180;
+    const bottomPadding = 210;
+    const totalHeight = topPadding + (TOTAL_MAP_LEVELS - 1) * stepY + bottomPadding;
+    const width = Math.min(480, this.elMapViewport.clientWidth || window.innerWidth || 390);
+    const centerX = width * 0.5;
+    const amplitude = Math.min(76, width * 0.19);
+
+    this.elMapWorld.style.height = `${totalHeight}px`;
+    this.elMapSvg.setAttribute('viewBox', `0 0 ${width} ${totalHeight}`);
+    this.elMapIslands.innerHTML = '';
+    this.elMapNodes.innerHTML = '';
+
+    const coords: { lvl: number; x: number; y: number }[] = [];
+    for (let lvl = 1; lvl <= TOTAL_MAP_LEVELS; lvl++) {
+      const x = centerX + Math.sin((lvl - 1) * 0.72) * amplitude;
+      const y = totalHeight - bottomPadding - (lvl - 1) * stepY;
+      coords.push({ lvl, x, y });
+    }
+
+    // 1. Arka plan deniz akıntıları ve kuleleri birbirine bağlayan noktalı rota çizgisi (SVG)
+    let svgHtml = '';
+    for (let w = 140; w < totalHeight; w += 220) {
+      svgHtml += `<path d="M 0 ${w} Q ${width * 0.35} ${w - 22}, ${width * 0.7} ${w + 8} T ${width} ${w - 6}" fill="none" stroke="rgba(186,230,253,0.12)" stroke-width="3" />`;
+    }
+
+    for (let i = 0; i < coords.length - 1; i++) {
+      const a = coords[i];
+      const b = coords[i + 1];
+      const isPathUnlocked = b.lvl <= maxUnlocked;
+      const midY = (a.y + b.y) * 0.5;
+      const stroke = isPathUnlocked
+        ? 'rgba(45, 248, 197, 0.72)'
+        : 'rgba(148, 197, 253, 0.24)';
+      svgHtml += `<path d="M ${a.x} ${a.y + 18} C ${a.x} ${midY}, ${b.x} ${midY}, ${b.x} ${b.y + 18}" fill="none" stroke="${stroke}" stroke-width="5" stroke-dasharray="10 9" stroke-linecap="round"/>`;
+    }
+    this.elMapSvg.innerHTML = svgHtml;
+
+    // 2. Deniz üzerine serpiştirilmiş dekoratif Kutup Buzul Adaları
+    const islandLevels = [3, 8, 13, 18, 23, 28];
+    islandLevels.forEach((lvl, idx) => {
+      const node = coords[lvl - 1];
+      // S-kıvrımının ters tarafındaki açık denize yerleştir
+      const onLeft = node.x >= centerX;
+      const islandX = onLeft
+        ? Math.max(66, centerX - amplitude - 62)
+        : Math.min(width - 66, centerX + amplitude + 62);
+      const islandEl = document.createElement('div');
+      islandEl.className = 'map-island';
+      islandEl.style.left = `${islandX}px`;
+      islandEl.style.top = `${node.y - 30}px`;
+      islandEl.innerHTML = createArcticIslandSvg(idx);
+      this.elMapIslands.appendChild(islandEl);
+    });
+
+    // 3. 30 Bölümün Mini Buz Kuyusu Kuleleri
+    for (const pt of coords) {
+      const isUnlocked = pt.lvl <= maxUnlocked;
+      const bestMult = bestMults[pt.lvl];
+      const isCurrentFrontier = pt.lvl === maxUnlocked && !bestMult;
+      const isCompleted = pt.lvl < maxUnlocked || Boolean(bestMult);
+
+      const nodeEl = document.createElement('div');
+      const stateClass = isCurrentFrontier
+        ? 'state-current'
+        : isCompleted
+          ? 'state-completed'
+          : 'state-locked';
+      nodeEl.className = `map-tower-node ${stateClass} ${isUnlocked ? 'unlocked' : ''}`;
+      nodeEl.style.left = `${pt.x}px`;
+      nodeEl.style.top = `${pt.y}px`;
+
+      const multHtml = bestMult
+        ? `<span class="map-best-mult">${bestMult}x</span>`
+        : '';
+      const labelHtml = isUnlocked ? `${pt.lvl}` : `🔒 ${pt.lvl}`;
+
+      nodeEl.innerHTML = `
+        <div class="map-disc">
+          ${multHtml}
+          <span class="map-disc-num">${labelHtml}</span>
+        </div>
+        <div class="map-shaft">
+          <span class="map-ledge ledge-1"></span>
+          <span class="map-ledge ledge-2"></span>
+          <span class="map-ledge ledge-3"></span>
+        </div>
+        <div class="map-water-ripple"></div>
+      `;
+
+      if (isUnlocked) {
+        nodeEl.addEventListener('click', () => {
+          if (this.mapDragMoved) return;
+          this.closeMap();
+          this.onSelectLevelFromMap(pt.lvl);
+        });
+      }
+
+      this.elMapNodes.appendChild(nodeEl);
+    }
+
+    // 4. Görseldeki gibi sıradaki aktif hedefi işaret eden 3B Turuncu-Altın Zıplayan Ok
+    const activeCoord = coords[maxUnlocked - 1];
+    if (activeCoord) {
+      const arrowEl = document.createElement('div');
+      arrowEl.className = 'map-hero-arrow';
+      if (maxUnlocked > 1) {
+        const prevCoord = coords[maxUnlocked - 2];
+        arrowEl.style.left = `${(prevCoord.x + activeCoord.x) * 0.5}px`;
+        arrowEl.style.top = `${(prevCoord.y + activeCoord.y) * 0.5 - 6}px`;
+      } else {
+        arrowEl.style.left = `${activeCoord.x}px`;
+        arrowEl.style.top = `${activeCoord.y + 84}px`;
+      }
+      arrowEl.innerHTML = createHeroArrowSvg();
+      this.elMapNodes.appendChild(arrowEl);
+    }
+  }
+
+  // ==========================================================================
+  // MAĞAZA, DURAKLATMA VE OYUN ARAYÜZÜ
+  // ==========================================================================
 
   public openShop(): void {
     this.renderShopItems();
@@ -354,6 +751,7 @@ export class UIManager {
   public updateCrystals(totalCrystals: number): void {
     this.elHudCrystals.textContent = String(totalCrystals);
     this.elShopCrystals.textContent = String(totalCrystals);
+    this.elMapCrystals.textContent = String(totalCrystals);
   }
 
   public loadHighScore(): number {
@@ -369,24 +767,6 @@ export class UIManager {
   public saveHighScore(score: number): void {
     try {
       localStorage.setItem(STORAGE_HIGH_SCORE, String(Math.floor(score)));
-    } catch {
-      // Yoksay
-    }
-  }
-
-  public loadSavedLevel(): number {
-    try {
-      const raw = localStorage.getItem(STORAGE_LEVEL);
-      const parsed = raw ? parseInt(raw, 10) : 1;
-      return Number.isFinite(parsed) && parsed >= 1 ? parsed : 1;
-    } catch {
-      return 1;
-    }
-  }
-
-  public saveLevel(level: number): void {
-    try {
-      localStorage.setItem(STORAGE_LEVEL, String(Math.max(1, Math.floor(level))));
     } catch {
       // Yoksay
     }
@@ -422,9 +802,10 @@ export class UIManager {
   public updateHUD(score: number, highScore: number, level: number): void {
     this.elScore.textContent = String(score);
     this.elBest.textContent = String(highScore);
-    this.elLevel.textContent = String(level);
+    this.elLevel.textContent = `${level}/${TOTAL_MAP_LEVELS}`;
     this.elProgCur.textContent = String(level);
-    this.elProgNext.textContent = String(level + 1);
+    this.elProgNext.textContent =
+      level >= TOTAL_MAP_LEVELS ? '★' : String(level + 1);
   }
 
   public updateFloorsDescended(
@@ -512,7 +893,6 @@ export class UIManager {
     this.elStreakMeter.classList.toggle('form-2', form === 2);
     this.elStreakMeter.classList.toggle('form-3', form === 3);
 
-    // 3 pip: Form 0'da 1-2-3 kat ilerlemesini, Form 1-2-3'te ise aktif evrim kademesini gösterir
     if (form === 0) {
       this.elStreakPips.forEach((pip, idx) => {
         pip.classList.toggle('active', streak >= idx + 1);
@@ -574,7 +954,7 @@ export class UIManager {
     this.elGoScore.textContent = String(score);
     this.elGoBest.textContent = String(highScore);
     this.elGoFloors.textContent = String(runFloorsDescended);
-    this.elGoLevel.textContent = String(level);
+    this.elGoLevel.textContent = `${level}/${TOTAL_MAP_LEVELS}`;
     this.elGoRecord.classList.toggle('hidden', !isNewRecord);
     this.elGameOverModal.classList.remove('hidden');
   }
@@ -619,10 +999,16 @@ export class UIManager {
     const levelFinalScore = baseScore * multiplier;
     const extraAdded = levelFinalScore - baseScore;
 
-    this.elLcTitle.textContent = `Bölüm ${level} Tamamlandı!`;
+    this.elLcTitle.textContent =
+      level >= TOTAL_MAP_LEVELS
+        ? '30. Bölüm Finali Tamamlandı!'
+        : `Bölüm ${level} Tamamlandı!`;
+    this.btnNextLevel.textContent =
+      level >= TOTAL_MAP_LEVELS
+        ? 'Haritaya Dön (30/30 ★)'
+        : `Bölüm ${level + 1}'e Geç`;
     this.elLcCrystalBanner.textContent = `+${bonusCrystals} ◆ Kutup Kristali Kazanıldı`;
 
-    // 1. Aşama: Önce kazanılan Temel Skoru ve Çarpanı net biçimde göster
     this.elLcBaseScore.textContent = String(baseScore);
     this.elLcMultBadge.textContent = `×${multiplier}`;
     this.elLcFinalRow.classList.remove('done-pop');
@@ -640,7 +1026,6 @@ export class UIManager {
 
     this.elLevelClearModal.classList.remove('hidden');
 
-    // 2. Aşama: Kısa bir beklemeden sonra yavaşça çarpan hesaplamasını başlat
     this.tallyDelayTimer = window.setTimeout(() => {
       this.tallyDelayTimer = null;
 
@@ -659,7 +1044,6 @@ export class UIManager {
       this.elLcMultRow.classList.add('calculating');
       this.elLcFormula.textContent = `${baseScore} × ${multiplier} hesaplanıyor...`;
 
-      // Çarpan büyüdükçe sayım süresi de tatlı bir biçimde uzar (en fazla ~2.85s)
       const durationMs = Math.min(2850, 1450 + multiplier * 75);
       const startTime = performance.now();
       let lastTickTime = 0;
@@ -667,7 +1051,6 @@ export class UIManager {
       const step = (now: number): void => {
         const elapsed = now - startTime;
         const t = Math.min(1, elapsed / durationMs);
-        // Yumuşak başlayıp sona doğru tane tane yavaşlayan eğri
         const eased = 1 - Math.pow(1 - t, 2.5);
 
         const currentAdded = Math.round(extraAdded * eased);

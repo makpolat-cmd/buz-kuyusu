@@ -27,7 +27,7 @@ export class InputController {
       'touchmove',
       (e) => {
         const target = e.target as HTMLElement | null;
-        if (target && target.closest('.shop-list')) {
+        if (target && target.closest('.shop-list, .map-scroll-viewport')) {
           return;
         }
         if (e.cancelable) {
