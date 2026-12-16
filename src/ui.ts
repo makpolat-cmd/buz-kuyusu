@@ -1,4 +1,10 @@
-import { BALL_SKINS, SkinStore } from './skins';
+import {
+  BallSkin,
+  COLOR_SKINS,
+  FIGURE_SKINS,
+  KEYS_PER_REWARD,
+  SkinStore
+} from './skins';
 import {
   BonusMultiplier,
   MAX_BONUS_MULTIPLIER,
@@ -86,6 +92,8 @@ export class UIManager {
   private elShieldBadge: HTMLElement;
   private elSlowBadge: HTMLElement;
   private elMagnetBadge: HTMLElement;
+  private elKeyPill: HTMLElement;
+  private elHudKeys: HTMLElement;
 
   private elStreakMeter: HTMLElement;
   private elStreakLabel: HTMLElement;
@@ -114,6 +122,15 @@ export class UIManager {
   private btnCloseShop: HTMLButtonElement;
 
   private elPauseModal: HTMLElement;
+  private elRewardModal: HTMLElement;
+  private elRewardTag: HTMLElement;
+  private elRewardEmoji: HTMLElement;
+  private elRewardName: HTMLElement;
+  private elRewardDesc: HTMLElement;
+  private btnRewardEquip: HTMLButtonElement;
+  private btnRewardClose: HTMLButtonElement;
+  private pendingRewardSkinId: string | null = null;
+  private keyBumpTimer: number | null = null;
   private btnPause: HTMLButtonElement;
   private btnResume: HTMLButtonElement;
   private btnPauseRestart: HTMLButtonElement;
@@ -151,6 +168,7 @@ export class UIManager {
   private onSkinChanged: () => void;
   private onShopToggle: (open: boolean) => void;
   private onPauseToggle: (paused: boolean) => void;
+  private onRewardToggle: (open: boolean) => void;
   private onMapToggle: (open: boolean) => void;
   private onSelectLevelFromMap: (levelNumber: number) => void;
   private onTallyTick: (progress: number) => void;
@@ -172,6 +190,7 @@ export class UIManager {
       onSkinChanged: () => void;
       onShopToggle: (open: boolean) => void;
       onPauseToggle: (paused: boolean) => void;
+      onRewardToggle: (open: boolean) => void;
       onMapToggle: (open: boolean) => void;
       onSelectLevelFromMap: (levelNumber: number) => void;
       onTallyTick: (progress: number) => void;
@@ -182,6 +201,7 @@ export class UIManager {
     this.onSkinChanged = callbacks.onSkinChanged;
     this.onShopToggle = callbacks.onShopToggle;
     this.onPauseToggle = callbacks.onPauseToggle;
+    this.onRewardToggle = callbacks.onRewardToggle;
     this.onMapToggle = callbacks.onMapToggle;
     this.onSelectLevelFromMap = callbacks.onSelectLevelFromMap;
     this.onTallyTick = callbacks.onTallyTick;
@@ -202,6 +222,8 @@ export class UIManager {
     this.elShieldBadge = this.mustGet('shield-badge');
     this.elSlowBadge = this.mustGet('slow-badge');
     this.elMagnetBadge = this.mustGet('magnet-badge');
+    this.elKeyPill = this.mustGet('key-pill');
+    this.elHudKeys = this.mustGet('hud-keys');
 
     this.elStreakMeter = this.mustGet('streak-meter');
     this.elStreakLabel = this.mustGet('streak-label');
@@ -232,6 +254,13 @@ export class UIManager {
     this.btnCloseShop = this.mustGet('btn-close-shop') as HTMLButtonElement;
 
     this.elPauseModal = this.mustGet('pause-modal');
+    this.elRewardModal = this.mustGet('reward-modal');
+    this.elRewardTag = this.mustGet('reward-tag');
+    this.elRewardEmoji = this.mustGet('reward-emoji');
+    this.elRewardName = this.mustGet('reward-name');
+    this.elRewardDesc = this.mustGet('reward-desc');
+    this.btnRewardEquip = this.mustGet('btn-reward-equip') as HTMLButtonElement;
+    this.btnRewardClose = this.mustGet('btn-reward-close') as HTMLButtonElement;
     this.btnPause = this.mustGet('btn-pause') as HTMLButtonElement;
     this.btnResume = this.mustGet('btn-resume') as HTMLButtonElement;
     this.btnPauseRestart = this.mustGet('btn-pause-restart') as HTMLButtonElement;
@@ -270,6 +299,7 @@ export class UIManager {
 
     // Haritayı açan tüm kısayollar (Üst çubuk, Duraklat menüsü, Oyun Bitti, Bölüm Sonu)
     this.btnHudMap.addEventListener('click', () => {
+      if (this.isRewardOpen()) return;
       if (
         !this.elGameOverModal.classList.contains('hidden') ||
         !this.elLevelClearModal.classList.contains('hidden') ||
@@ -306,9 +336,22 @@ export class UIManager {
       this.onSelectLevelFromMap(targetLvl);
     });
 
+    this.btnRewardEquip.addEventListener('click', () => {
+      if (this.pendingRewardSkinId) {
+        this.skinStore.selectOrBuySkin(this.pendingRewardSkinId);
+        this.onSkinChanged();
+      }
+      this.closeReward();
+    });
+
+    this.btnRewardClose.addEventListener('click', () => {
+      this.closeReward();
+    });
+
     this.bindMapMouseDragScroll();
 
     this.btnShop.addEventListener('click', () => {
+      if (this.isRewardOpen()) return;
       if (
         !this.elGameOverModal.classList.contains('hidden') ||
         !this.elLevelClearModal.classList.contains('hidden') ||
@@ -324,6 +367,7 @@ export class UIManager {
     });
 
     this.btnPause.addEventListener('click', () => {
+      if (this.isRewardOpen()) return;
       if (
         !this.elMapScreen.classList.contains('hidden') ||
         !this.elGameOverModal.classList.contains('hidden') ||
@@ -355,6 +399,13 @@ export class UIManager {
     });
 
     window.addEventListener('keydown', (e) => {
+      if (this.isRewardOpen()) {
+        if (e.key === 'Enter' || e.key === ' ' || e.key === 'Escape') {
+          e.preventDefault();
+          this.closeReward();
+        }
+        return;
+      }
       if (e.key === 'Escape' || e.key === 'p' || e.key === 'P') {
         if (!this.elShopModal.classList.contains('hidden') && e.key === 'Escape') {
           e.preventDefault();
@@ -684,7 +735,7 @@ export class UIManager {
     this.elShopCrystals.textContent = String(balance);
     this.elShopList.innerHTML = '';
 
-    for (const skin of BALL_SKINS) {
+    const renderSkinRow = (skin: BallSkin): void => {
       const unlocked = this.skinStore.isUnlocked(skin.id);
       const isEquipped = skin.id === activeId;
       const canAfford = balance >= skin.cost;
@@ -698,6 +749,10 @@ export class UIManager {
       const orb = document.createElement('div');
       orb.className = 'skin-orb';
       orb.style.background = skin.previewGradient;
+      if (skin.emoji) {
+        orb.textContent = skin.emoji;
+        if (!unlocked) orb.classList.add('orb-locked');
+      }
 
       const meta = document.createElement('div');
       meta.className = 'skin-meta';
@@ -727,6 +782,10 @@ export class UIManager {
           this.onSkinChanged();
           this.renderShopItems();
         });
+      } else if (skin.kind === 'figure') {
+        btn.className = 'skin-action-btn skin-btn-key';
+        btn.textContent = '🔑 Anahtarla';
+        btn.disabled = true;
       } else if (canAfford) {
         btn.className = 'skin-action-btn skin-btn-buy';
         btn.textContent = `◆ ${skin.cost} Aç`;
@@ -745,7 +804,68 @@ export class UIManager {
 
       row.append(left, btn);
       this.elShopList.appendChild(row);
+    };
+
+    const addSectionTitle = (title: string, rightHtml = ''): void => {
+      const el = document.createElement('div');
+      el.className = 'shop-section-title';
+      el.innerHTML = `<span>${title}</span>${rightHtml}`;
+      this.elShopList.appendChild(el);
+    };
+
+    addSectionTitle('RENKLİ KÜRELER · KRİSTAL ◆');
+    for (const skin of COLOR_SKINS) renderSkinRow(skin);
+
+    const keys = this.skinStore.getKeys();
+    const lockedCount = this.skinStore.countLockedFigures();
+    addSectionTitle(
+      `ÖZEL FİGÜRLER · 🔑 ANAHTARLA (${FIGURE_SKINS.length - lockedCount}/${FIGURE_SKINS.length})`,
+      `<span class="shop-key-progress">🔑 ${keys}/${KEYS_PER_REWARD}</span>`
+    );
+    for (const skin of FIGURE_SKINS) renderSkinRow(skin);
+  }
+
+  public isRewardOpen(): boolean {
+    return !this.elRewardModal.classList.contains('hidden');
+  }
+
+  private closeReward(): void {
+    this.elRewardModal.classList.add('hidden');
+    this.pendingRewardSkinId = null;
+    this.onRewardToggle(false);
+  }
+
+  /** 3 anahtar tamamlanınca açılan yeni figür küre (veya hepsi açıksa bonus kristal) ekranı */
+  public showSkinReward(skin: BallSkin | null, bonusCrystals: number): void {
+    if (skin) {
+      this.pendingRewardSkinId = skin.id;
+      this.elRewardTag.textContent = `${KEYS_PER_REWARD} ANAHTAR TAMAM! YENİ KÜRE AÇILDI`;
+      this.elRewardEmoji.textContent = skin.emoji ?? '⭐';
+      this.elRewardName.textContent = skin.name;
+      this.elRewardDesc.textContent = skin.description;
+      this.btnRewardEquip.classList.remove('hidden');
+    } else {
+      this.pendingRewardSkinId = null;
+      this.elRewardTag.textContent = 'TÜM FİGÜRLER AÇIK!';
+      this.elRewardEmoji.textContent = '💎';
+      this.elRewardName.textContent = `+${bonusCrystals} Kristal`;
+      this.elRewardDesc.textContent = 'Tüm figür küreleri toplandın, bonus kristal kazandın!';
+      this.btnRewardEquip.classList.add('hidden');
     }
+    this.elRewardModal.classList.remove('hidden');
+    this.onRewardToggle(true);
+  }
+
+  public updateKeys(keys: number, animate = true): void {
+    this.elHudKeys.textContent = `${keys}/${KEYS_PER_REWARD}`;
+    if (!animate) return;
+    this.elKeyPill.classList.add('bump');
+    if (this.keyBumpTimer !== null) {
+      window.clearTimeout(this.keyBumpTimer);
+    }
+    this.keyBumpTimer = window.setTimeout(() => {
+      this.elKeyPill.classList.remove('bump');
+    }, 150);
   }
 
   public updateCrystals(totalCrystals: number): void {

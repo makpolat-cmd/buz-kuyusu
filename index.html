@@ -102,6 +102,10 @@
               <span class="descent-label">İNİLEN KAT</span>
               <span id="hud-floors" class="descent-value">0 / 15</span>
             </div>
+            <div id="key-pill" class="key-pill" aria-label="Anahtar İlerlemesi">
+              <span class="key-pill-icon">🔑</span>
+              <span id="hud-keys" class="descent-value">0/3</span>
+            </div>
             <div id="bonus-stage-badge" class="effect-pill pill-bonus hidden">BONUS ETABI · 1x</div>
             <div id="drill-badge" class="effect-pill pill-drill hidden">ÇIĞ DALIŞI · 6 KAT</div>
             <div id="shield-badge" class="effect-pill pill-shield hidden">KALKAN AKTİF</div>
@@ -166,6 +170,24 @@
         </div>
       </div>
 
+      <!-- Yeni Figür Küre Ödül Ekranı -->
+      <div id="reward-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+        <div class="modal-card modal-aurora reward-card">
+          <div id="reward-tag" class="modal-tag tag-aurora">3 ANAHTAR TAMAM!</div>
+          <div id="reward-emoji" class="reward-emoji">🐻</div>
+          <h1 id="reward-name" class="modal-title">Küçük Ayıcık</h1>
+          <p id="reward-desc" class="modal-subtitle">Yeni figür küre açıldı!</p>
+          <div class="pause-actions">
+            <button id="btn-reward-equip" class="primary-btn btn-aurora" type="button">
+              Hemen Kullan
+            </button>
+            <button id="btn-reward-close" class="secondary-btn" type="button">
+              Devam Et
+            </button>
+          </div>
+        </div>
+      </div>
+
       <!-- Duraklatıldı Ekranı -->
       <div id="pause-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
         <div class="modal-card modal-aurora">
@@ -201,7 +223,7 @@
             </div>
           </div>
           <p class="modal-subtitle shop-sub">
-            Kuyudan topladığın kutup kristalleriyle yeni küreler aç.
+            Renkli küreleri kristalle, özel figürleri ise bölümlerde topladığın 🔑 anahtarlarla aç. Her 3 anahtar = 1 rastgele figür!
           </p>
 
           <div id="shop-list" class="shop-list"></div>

@@ -236,6 +236,45 @@ export function buildContiguousSlices(sectors: SectorType[]): ContiguousSlice[] 
   return slices;
 }
 
+function placeLevelKey(
+  floors: FloorData[],
+  floorCount: number,
+  rng: () => number
+): void {
+  const minIdx = Math.max(2, Math.floor(floorCount * 0.3));
+  const maxIdx = Math.max(minIdx, Math.floor(floorCount * 0.8));
+  const startIdx = minIdx + Math.floor(rng() * (maxIdx - minIdx + 1));
+
+  // Seçilen kattan başlayarak boşluğu olan ilk katı bul
+  for (let off = 0; off <= maxIdx - minIdx; off++) {
+    const idx = minIdx + ((startIdx - minIdx + off) % (maxIdx - minIdx + 1));
+    const f = floors[idx];
+
+    const centers: number[] = [];
+    const anyGap: number[] = [];
+    for (let s = 0; s < SECTOR_COUNT; s++) {
+      if (f.sectors[s] !== 'GAP') continue;
+      anyGap.push(s);
+      if (
+        f.sectors[modSector(s - 1)] === 'GAP' &&
+        f.sectors[modSector(s + 1)] === 'GAP'
+      ) {
+        centers.push(s);
+      }
+    }
+
+    const pool = centers.length > 0 ? centers : anyGap;
+    if (pool.length > 0) {
+      f.key = {
+        sector: pool[Math.floor(rng() * pool.length)],
+        yOffset: 0.52,
+        collected: false
+      };
+      return;
+    }
+  }
+}
+
 /**
  * ANA OYUN + FİNAL KULESİ ÜRETİCİSİ:
  * 1) Ana Kuyu (Bitiş çizgisi öncesi): Rahat, akıcı, bol dopamin tünelli ve düşük korlu!
@@ -377,6 +416,7 @@ export function generateLevel(levelNumber: number, attemptSalt = 0): GeneratedLe
       slices: [],
       powerUp: null,
       crystals: [],
+      key: null,
       passed: false
     });
   }
@@ -385,6 +425,9 @@ export function generateLevel(levelNumber: number, attemptSalt = 0): GeneratedLe
   if (!valid && attemptSalt < 5) {
     return generateLevel(levelNumber, attemptSalt + 1);
   }
+
+  // Her bölümde 1 adet altın anahtar: bölümün orta kısmında bir katın boşluğu içinde süzülür
+  placeLevelKey(floors, floorCount, rng);
 
   // Çatlak İnce Buz panelleri
   for (let i = 1; i < floorCount; i++) {
@@ -462,7 +505,8 @@ export function generateLevel(levelNumber: number, attemptSalt = 0): GeneratedLe
         if (f.sectors[s] === 'GAP') gapSectors.push(s);
         else if (f.sectors[s] !== 'EMBER') safeSectors.push(s);
       }
-      const pool = gapSectors.length > 0 && rng() < 0.75 ? gapSectors : safeSectors;
+      const rawPool = gapSectors.length > 0 && rng() < 0.75 ? gapSectors : safeSectors;
+      const pool = rawPool.filter((s) => f.key?.sector !== s);
       if (pool.length > 0) {
         const sec = pool[Math.floor(rng() * pool.length)];
         f.crystals.push({

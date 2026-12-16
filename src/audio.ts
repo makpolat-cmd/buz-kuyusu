@@ -375,6 +375,51 @@ export class SoundEngine {
     });
   }
 
+  /** Altın anahtar toplanınca çalan parlak iki tonlu çınlama */
+  public playKeyCollect(): void {
+    const ctx = this.ensureReady();
+    if (!ctx) return;
+
+    for (const [freq, delay] of [
+      [880, 0],
+      [1318.5, 0.07]
+    ] as const) {
+      const t = ctx.currentTime + delay;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, t);
+      gain.gain.setValueAtTime(0.2, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.22);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.24);
+    }
+  }
+
+  /** 3 anahtar tamamlanıp yeni figür küre açıldığında çalan kutlama fanfarı */
+  public playSkinReward(): void {
+    const ctx = this.ensureReady();
+    if (!ctx) return;
+
+    const notes = [659.25, 783.99, 987.77, 1318.5, 1567.98];
+    notes.forEach((freq, idx) => {
+      const t = ctx.currentTime + idx * 0.085;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, t);
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.linearRampToValueAtTime(0.2, t + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.4);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.42);
+    });
+  }
+
   /** Bölüm sonu puanı yavaşça çarpılırken her sayaç adımında çalan kristal tık sesi */
   public playTallyTick(progress: number): void {
     const ctx = this.ensureReady();

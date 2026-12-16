@@ -28,6 +28,12 @@ export interface FloorCrystal {
   collected: boolean;
 }
 
+export interface FloorKey {
+  sector: number;
+  yOffset: number;
+  collected: boolean;
+}
+
 export interface ContiguousSlice {
   id: number;
   type: 'SAFE' | 'CRACKED' | 'EMBER';
@@ -44,6 +50,7 @@ export interface FloorData {
   slices: ContiguousSlice[];
   powerUp: FloorPowerUp | null;
   crystals: FloorCrystal[];
+  key: FloorKey | null;
   passed: boolean;
 }
 

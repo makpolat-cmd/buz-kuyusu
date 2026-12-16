@@ -16,7 +16,8 @@ import {
   generateLevel
 } from './levelGenerator';
 import { ParticleSystem } from './particles';
-import { SkinStore } from './skins';
+import { KEYS_PER_REWARD, SkinStore } from './skins';
+import { createFigureModel, createKeyModel, disposeFigureModel } from './figures';
 import {
   BonusFloorData,
   BonusMultiplier,
@@ -55,6 +56,12 @@ interface CrystalVisualEntry {
   mesh: THREE.Mesh;
   centerAngle: number;
   magnetized: boolean;
+}
+
+interface KeyVisualEntry {
+  floor: FloorData;
+  group: THREE.Group;
+  centerAngle: number;
 }
 
 function modSector(s: number): number {
@@ -120,6 +127,9 @@ export class BuzKuyusuGame {
   private pausedByShop = false;
   private pausedByUser = false;
   private pausedByMap = true;
+  private pausedByReward = false;
+  private keyVisuals: KeyVisualEntry[] = [];
+  private figureHolder: THREE.Group | null = null;
 
   private currentLevel = 1;
   private score = 0;
@@ -230,7 +240,12 @@ export class BuzKuyusuGame {
       },
       onSkinChanged: () => {
         this.sound.playCrystalCollect();
+        this.applyActiveSkinModel();
         this.updateBallChargeVisuals();
+      },
+      onRewardToggle: (open) => {
+        this.pausedByReward = open;
+        this.input.resetMomentum();
       },
       onShopToggle: (open) => {
         this.pausedByShop = open;
@@ -257,6 +272,7 @@ export class BuzKuyusuGame {
     });
 
     this.sound = new SoundEngine(this.ui.loadMuted());
+    this.applyActiveSkinModel();
     this.highScore = this.ui.loadHighScore();
     this.currentLevel = this.ui.loadMaxUnlockedLevel();
 
@@ -316,6 +332,7 @@ export class BuzKuyusuGame {
     this.sanctuaryGroup = null;
     this.pickupVisuals = [];
     this.crystalVisuals = [];
+    this.keyVisuals = [];
   }
 
   private loadLevel(levelNumber: number, keepRunState: boolean): void {
@@ -471,6 +488,18 @@ export class BuzKuyusuGame {
         });
       }
 
+      if (floor.key) {
+        const kGroup = createKeyModel();
+        const kAngle = (floor.key.sector + 0.5) * SECTOR_ANGLE;
+        kGroup.position.set(
+          BALL_ORBIT_RADIUS * Math.sin(kAngle),
+          floor.key.yOffset,
+          BALL_ORBIT_RADIUS * Math.cos(kAngle)
+        );
+        fGroup.add(kGroup);
+        this.keyVisuals.push({ floor, group: kGroup, centerAngle: kAngle });
+      }
+
       this.towerGroup.add(fGroup);
       this.floorGroups.push(fGroup);
     }
@@ -522,6 +551,7 @@ export class BuzKuyusuGame {
     this.syncEffectUI();
     this.ui.updateProgress(0);
     this.ui.updateStreak(0, 0);
+    this.ui.updateKeys(this.skinStore.getKeys(), false);
   }
 
   private syncEffectUI(): void {
@@ -883,6 +913,19 @@ export class BuzKuyusuGame {
       }
     }
 
+    // Altın anahtar: boşluktan düşerken yakınlaşınca toplanır
+    for (const kEntry of this.keyVisuals) {
+      const key = kEntry.floor.key;
+      if (!key || key.collected || kEntry.floor.passed) continue;
+
+      const keyY = kEntry.floor.y + key.yOffset;
+      if (Math.abs(this.ballY - keyY) > 0.9) continue;
+
+      if (shortestAngleDiff(localAngle, kEntry.centerAngle) <= SECTOR_ANGLE * 1.2) {
+        this.collectKeyEntry(kEntry);
+      }
+    }
+
     if (this.flyingMagnetCrystals.length > 0) {
       const targetPos = this.ballGroup.position;
       for (let i = this.flyingMagnetCrystals.length - 1; i >= 0; i--) {
@@ -921,6 +964,61 @@ export class BuzKuyusuGame {
     this.particles.emitBurst(this.ballGroup.position, 8, '#2df8c5', 3.6, 0.85, 10);
   }
 
+  private collectKeyEntry(entry: KeyVisualEntry): void {
+    const key = entry.floor.key;
+    if (!key || key.collected) return;
+    key.collected = true;
+    if (entry.group.parent) {
+      entry.group.parent.remove(entry.group);
+    }
+
+    const res = this.skinStore.addKey();
+    this.ui.updateKeys(res.keys);
+
+    const pos = this.ballGroup.position;
+    this.particles.emitBurst(pos, 14, '#fde047', 4.6, 1.0, 10);
+
+    if (res.rewardSkin || res.bonusCrystals > 0) {
+      this.ui.updateCrystals(this.skinStore.getCrystals());
+      this.sound.playSkinReward();
+      this.particles.emitBurst(pos, 30, '#fbbf24', 6.6, 1.3, 9);
+      this.ui.showSkinReward(res.rewardSkin, res.bonusCrystals);
+    } else {
+      this.sound.playKeyCollect();
+      this.ui.spawnPopup(`🔑 ANAHTAR ${res.keys}/${KEYS_PER_REWARD}`, 'smash');
+    }
+  }
+
+  private collectFloorKeyIfAny(floor: FloorData): void {
+    if (!floor.key || floor.key.collected) return;
+    for (const kEntry of this.keyVisuals) {
+      if (kEntry.floor.index === floor.index) {
+        this.collectKeyEntry(kEntry);
+      }
+    }
+  }
+
+  /** Seçili küre figür ise düz küreyi gizleyip 3B figür modelini topun yerine koyar */
+  private applyActiveSkinModel(): void {
+    if (this.figureHolder) {
+      this.ballGroup.remove(this.figureHolder);
+      disposeFigureModel(this.figureHolder);
+      this.figureHolder = null;
+    }
+
+    const skin = this.skinStore.getActiveSkin();
+    if (skin.kind === 'figure') {
+      const model = createFigureModel(skin.id);
+      if (model) {
+        this.figureHolder = model;
+        this.ballGroup.add(model);
+        this.ballMesh.visible = false;
+        return;
+      }
+    }
+    this.ballMesh.visible = true;
+  }
+
   private onDrillThroughFloor(floor: FloorData): boolean {
     floor.passed = true;
     this.recordFloorDescended();
@@ -931,6 +1029,7 @@ export class BuzKuyusuGame {
       }
     }
 
+    this.collectFloorKeyIfAny(floor);
     const drillPoints = 22 * this.currentLevel;
     this.addScore(drillPoints);
 
@@ -1066,6 +1165,7 @@ export class BuzKuyusuGame {
     }
 
     const impactPos = new THREE.Vector3(0, floor.y + 0.1, BALL_ORBIT_RADIUS);
+    this.collectFloorKeyIfAny(floor);
     this.particles.emitBurst(impactPos, 24, burstCol, 6.8, 1.4, 18);
     this.particles.emitBurst(impactPos, 12, '#ffffff', 5.2, 1.1, 16);
     this.shakeIntensity = Math.max(this.shakeIntensity, 0.3);
@@ -1791,6 +1891,22 @@ export class BuzKuyusuGame {
     this.ballMesh.rotation.x += dt * (2.4 + this.currentForm * 1.8);
     this.ballMesh.rotation.z -= dt * 1.4;
 
+    if (this.figureHolder) {
+      // Figür küre kameraya bakar; hafif salınır ve düşüş hızına göre eğilir
+      this.figureHolder.scale.set(scaleXZ, scaleY, scaleXZ);
+      this.figureHolder.rotation.y = Math.sin(this.elapsed * 2.6) * 0.32;
+      this.figureHolder.rotation.z = Math.sin(this.elapsed * 3.4) * 0.12;
+      this.figureHolder.rotation.x = THREE.MathUtils.clamp(-this.ballVy * 0.012, -0.3, 0.3);
+    }
+
+    // Altın anahtarların süzülme ve dönme animasyonu
+    for (const kEntry of this.keyVisuals) {
+      const key = kEntry.floor.key;
+      if (!key || key.collected || kEntry.floor.passed) continue;
+      kEntry.group.position.y = key.yOffset + Math.sin(this.elapsed * 4.4 + kEntry.floor.index) * 0.08;
+      kEntry.group.rotation.y = this.elapsed * 3.2;
+    }
+
     // 3 Evrim formunun animasyonları (Halka dönüşü, Güneş tacı nabzı, Kuyruk titreşimi)
     const auraPulse = 1.0 + Math.sin(this.elapsed * (12 + this.currentForm * 4)) * 0.14;
     this.ballAuraMesh.scale.setScalar(
@@ -1887,7 +2003,7 @@ export class BuzKuyusuGame {
       this.lastTime = now;
       const dt = Math.min(0.045, Math.max(0.0001, rawDt));
 
-      if (!this.pausedByShop && !this.pausedByUser && !this.pausedByMap) {
+      if (!this.pausedByShop && !this.pausedByUser && !this.pausedByMap && !this.pausedByReward) {
         this.elapsed += dt;
         if (this.phase === 'PLAYING') {
           this.stepGameplay(dt);
