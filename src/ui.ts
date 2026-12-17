@@ -1,3 +1,4 @@
+import { MapBallPreview } from './mapBallPreview';
 import {
   BallSkin,
   COLOR_SKINS,
@@ -5,6 +6,11 @@ import {
   KEYS_PER_REWARD,
   SkinStore
 } from './skins';
+import {
+  getThemeForLevel,
+  REGION_THEMES,
+  RegionTheme
+} from './themes';
 import {
   BonusMultiplier,
   MAX_BONUS_MULTIPLIER,
@@ -17,61 +23,45 @@ const STORAGE_MUTED = 'buz_kuyusu_ses_kapali';
 const STORAGE_MAP_UNLOCKED = 'buz_kuyusu_harita_acik_bolum';
 const STORAGE_MAP_BEST_MULTS = 'buz_kuyusu_harita_carpanlar';
 
-function createArcticIslandSvg(variant: number): string {
-  const hasCabin = variant % 2 === 0;
+function createThemedIslandSvg(theme: RegionTheme, variant: number): string {
+  const hasCabin = theme.id === 'arctic' && variant % 2 === 0;
+  const isGolden = theme.id === 'golden';
   return `
     <svg viewBox="0 0 140 130" width="128" height="120" xmlns="http://www.w3.org/2000/svg">
       <!-- Deniz dalga halkaları -->
-      <ellipse cx="70" cy="104" rx="58" ry="18" fill="none" stroke="rgba(186,230,253,0.42)" stroke-width="2.2"/>
-      <ellipse cx="70" cy="104" rx="48" ry="13" fill="rgba(12,45,84,0.35)" stroke="rgba(186,230,253,0.6)" stroke-width="1.8"/>
+      <ellipse cx="70" cy="104" rx="58" ry="18" fill="none" stroke="${theme.islandRipple}" stroke-width="2.2"/>
+      <ellipse cx="70" cy="104" rx="48" ry="13" fill="rgba(8,18,40,0.35)" stroke="${theme.islandRipple}" stroke-width="1.8"/>
       <!-- Kayalık ada tabanı -->
-      <polygon points="22,100 34,64 56,56 88,58 112,72 118,100 96,108 42,108" fill="#475569"/>
-      <polygon points="34,100 44,44 68,26 92,48 104,100" fill="#64748b"/>
-      <polygon points="68,26 92,48 104,100 72,104" fill="#334155"/>
-      <!-- Karlı tepe örtüsü ve turkuaz buzul yüzeyi -->
-      <polygon points="68,24 50,48 62,54 70,46 80,55 91,47" fill="#f0f9ff"/>
-      <polygon points="68,24 70,46 80,55 91,47" fill="#bae6fd"/>
-      <polygon points="26,98 35,84 58,82 88,84 112,96 95,105 44,105" fill="#10b981"/>
-      <polygon points="30,95 40,86 62,84 86,86 104,95" fill="#34d399"/>
-      <!-- Kutup çam ağaçları -->
-      <polygon points="43,66 36,84 50,84" fill="#065f46"/>
-      <polygon points="43,58 37,73 49,73" fill="#10b981"/>
-      <polygon points="56,70 50,86 62,86" fill="#047857"/>
+      <polygon points="22,100 34,64 56,56 88,58 112,72 118,100 96,108 42,108" fill="${theme.islandRockMain}"/>
+      <polygon points="34,100 44,44 68,26 92,48 104,100" fill="${theme.islandRockLight}"/>
+      <polygon points="68,26 92,48 104,100 72,104" fill="${theme.islandRockDark}"/>
+      <!-- Zirve örtüsü ve kıyı yüzeyi -->
+      <polygon points="68,24 50,48 62,54 70,46 80,55 91,47" fill="${theme.islandCapMain}"/>
+      <polygon points="68,24 70,46 80,55 91,47" fill="${theme.islandCapShade}"/>
+      <polygon points="26,98 35,84 58,82 88,84 112,96 95,105 44,105" fill="${theme.islandTurfDark}"/>
+      <polygon points="30,95 40,86 62,84 86,86 104,95" fill="${theme.islandTurfBright}"/>
+      <!-- Bölgeye uygun ağaçlar / kristal kuleler -->
+      <polygon points="43,66 36,84 50,84" fill="${theme.islandTreeDark}"/>
+      <polygon points="43,58 37,73 49,73" fill="${theme.islandTreeBright}"/>
+      <polygon points="56,70 50,86 62,86" fill="${theme.islandTreeDark}"/>
       ${
         hasCabin
           ? `
-        <!-- Kutup kulübesi ve sıcak pencere ışığı -->
         <rect x="82" y="76" width="18" height="13" rx="2" fill="#78350f"/>
         <polygon points="79,77 91,67 103,77" fill="#f8fafc"/>
         <rect x="88" y="80" width="6" height="5" rx="1" fill="#fde047"/>
       `
-          : `
-        <!-- Kutup kristali dikili taşı -->
-        <polygon points="90,60 84,84 96,84" fill="#38bdf8"/>
-        <polygon points="90,60 90,84 96,84" fill="#2df8c5"/>
+          : isGolden
+            ? `
+        <polygon points="90,52 81,84 99,84" fill="${theme.islandSpireA}"/>
+        <polygon points="90,52 90,84 99,84" fill="#eab308"/>
+        <circle cx="90" cy="45" r="4.5" fill="#ffffff"/>
+      `
+            : `
+        <polygon points="90,58 83,84 97,84" fill="${theme.islandSpireA}"/>
+        <polygon points="90,58 90,84 97,84" fill="${theme.islandSpireB}"/>
       `
       }
-    </svg>
-  `;
-}
-
-function createHeroArrowSvg(): string {
-  return `
-    <svg viewBox="0 0 80 88" width="68" height="76" xmlns="http://www.w3.org/2000/svg">
-      <!-- 3B alt gölge katmanı -->
-      <path d="M40 8 L72 46 H54 V76 H26 V46 H8 Z" fill="#c2410c" transform="translate(0, 6)"/>
-      <!-- Parlak turuncu-altın ana ok gövdesi -->
-      <path d="M40 8 L72 46 H54 V76 H26 V46 H8 Z" fill="url(#arrowGrad)" stroke="#fef08a" stroke-width="2.5" stroke-linejoin="round"/>
-      <!-- Kar küresi / kaşif simgesi -->
-      <circle cx="40" cy="41" r="10" fill="#ffffff"/>
-      <circle cx="37" cy="38" r="3" fill="#bae6fd"/>
-      <path d="M29 58 C29 51, 51 51, 51 58 Z" fill="#ffffff"/>
-      <defs>
-        <linearGradient id="arrowGrad" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stop-color="#fbbf24"/>
-          <stop offset="100%" stop-color="#f97316"/>
-        </linearGradient>
-      </defs>
     </svg>
   `;
 }
@@ -114,6 +104,7 @@ export class UIManager {
   private btnHudMap: HTMLButtonElement;
   private btnMapSkins: HTMLButtonElement;
   private btnMapPlay: HTMLButtonElement;
+  private mapBallPreview: MapBallPreview;
 
   private elShopModal: HTMLElement;
   private elShopCrystals: HTMLElement;
@@ -171,11 +162,13 @@ export class UIManager {
   private onRewardToggle: (open: boolean) => void;
   private onMapToggle: (open: boolean) => void;
   private onSelectLevelFromMap: (levelNumber: number) => void;
+  private onPreviewLevelFromMap: () => void;
   private onTallyTick: (progress: number) => void;
   private onTallyFinish: () => void;
 
   private hintHidden = false;
   private mapDragMoved = false;
+  private selectedMapLevel = 1;
   private bumpTimer: number | null = null;
   private floorBumpTimer: number | null = null;
   private tallyDelayTimer: number | null = null;
@@ -193,6 +186,7 @@ export class UIManager {
       onRewardToggle: (open: boolean) => void;
       onMapToggle: (open: boolean) => void;
       onSelectLevelFromMap: (levelNumber: number) => void;
+      onPreviewLevelFromMap: () => void;
       onTallyTick: (progress: number) => void;
       onTallyFinish: () => void;
     }
@@ -204,6 +198,7 @@ export class UIManager {
     this.onRewardToggle = callbacks.onRewardToggle;
     this.onMapToggle = callbacks.onMapToggle;
     this.onSelectLevelFromMap = callbacks.onSelectLevelFromMap;
+    this.onPreviewLevelFromMap = callbacks.onPreviewLevelFromMap;
     this.onTallyTick = callbacks.onTallyTick;
     this.onTallyFinish = callbacks.onTallyFinish;
 
@@ -246,6 +241,7 @@ export class UIManager {
     this.btnHudMap = this.mustGet('btn-map') as HTMLButtonElement;
     this.btnMapSkins = this.mustGet('btn-map-skins') as HTMLButtonElement;
     this.btnMapPlay = this.mustGet('btn-map-play') as HTMLButtonElement;
+    this.mapBallPreview = new MapBallPreview();
 
     this.elShopModal = this.mustGet('shop-modal');
     this.elShopCrystals = this.mustGet('shop-crystals');
@@ -331,7 +327,7 @@ export class UIManager {
     });
 
     this.btnMapPlay.addEventListener('click', () => {
-      const targetLvl = this.loadMaxUnlockedLevel();
+      const targetLvl = this.selectedMapLevel;
       this.closeMap();
       this.onSelectLevelFromMap(targetLvl);
     });
@@ -339,6 +335,7 @@ export class UIManager {
     this.btnRewardEquip.addEventListener('click', () => {
       if (this.pendingRewardSkinId) {
         this.skinStore.selectOrBuySkin(this.pendingRewardSkinId);
+        this.mapBallPreview.setSkin(this.skinStore.getActiveSkin());
         this.onSkinChanged();
       }
       this.closeReward();
@@ -435,7 +432,7 @@ export class UIManager {
         this.closeShop();
       } else if (!this.elMapScreen.classList.contains('hidden')) {
         e.preventDefault();
-        const targetLvl = this.loadMaxUnlockedLevel();
+        const targetLvl = this.selectedMapLevel;
         this.closeMap();
         this.onSelectLevelFromMap(targetLvl);
       } else if (!this.elPauseModal.classList.contains('hidden')) {
@@ -524,7 +521,7 @@ export class UIManager {
       for (const [k, v] of Object.entries(parsed)) {
         const lvl = parseInt(k, 10);
         if (Number.isFinite(lvl) && typeof v === 'number' && v >= 1) {
-          result[lvl] = v;
+          result[lvl] = Math.min(MAX_BONUS_MULTIPLIER, v);
         }
       }
       return result;
@@ -552,7 +549,11 @@ export class UIManager {
 
   public openMap(focusLevel?: number): void {
     const maxUnlocked = this.loadMaxUnlockedLevel();
-    const targetFocus = focusLevel ?? maxUnlocked;
+    const targetFocus = Math.max(
+      1,
+      Math.min(maxUnlocked, focusLevel ?? maxUnlocked)
+    );
+    this.selectedMapLevel = targetFocus;
     this.renderMapWorld(maxUnlocked);
     this.elMapScreen.classList.remove('hidden');
     this.onMapToggle(true);
@@ -571,6 +572,7 @@ export class UIManager {
   }
 
   public closeMap(): void {
+    this.mapBallPreview.stop();
     this.elMapScreen.classList.add('hidden');
     this.onMapToggle(false);
   }
@@ -578,20 +580,21 @@ export class UIManager {
   private renderMapWorld(maxUnlocked: number): void {
     const bestMults = this.loadBestMultipliers();
     const completedCount = Object.keys(bestMults).length;
+    const activeTheme = getThemeForLevel(maxUnlocked);
     this.elMapUnlockedText.textContent =
       completedCount >= TOTAL_MAP_LEVELS
-        ? `30 / 30 Bölüm Tamamlandı! ★`
-        : `${maxUnlocked} / ${TOTAL_MAP_LEVELS} Bölüm Açık`;
-    this.elMapPlayText.textContent = `BÖLÜM ${maxUnlocked} OYNA`;
+        ? `${TOTAL_MAP_LEVELS} / ${TOTAL_MAP_LEVELS} Tamamlandı! ★`
+        : `${maxUnlocked} / ${TOTAL_MAP_LEVELS} · ${activeTheme.name}`;
+    this.elMapPlayText.textContent = `BÖLÜM ${this.selectedMapLevel} OYNA`;
     this.elMapCrystals.textContent = String(this.skinStore.getCrystals());
 
     const stepY = 136;
     const topPadding = 180;
     const bottomPadding = 210;
     const totalHeight = topPadding + (TOTAL_MAP_LEVELS - 1) * stepY + bottomPadding;
-    const width = Math.min(480, this.elMapViewport.clientWidth || window.innerWidth || 390);
+    const width = this.elMapViewport.clientWidth || window.innerWidth || 390;
     const centerX = width * 0.5;
-    const amplitude = Math.min(76, width * 0.19);
+    const amplitude = Math.min(80, Math.min(width, 480) * 0.19);
 
     this.elMapWorld.style.height = `${totalHeight}px`;
     this.elMapSvg.setAttribute('viewBox', `0 0 ${width} ${totalHeight}`);
@@ -605,46 +608,94 @@ export class UIManager {
       coords.push({ lvl, x, y });
     }
 
-    // 1. Arka plan deniz akıntıları ve kuleleri birbirine bağlayan noktalı rota çizgisi (SVG)
+    // 0. Bölge temalarına göre dikey deniz arka planı geçişleri (Yukarıdan aşağıya: 100->90, 89->71, 70->51, 50->31, 30->1)
+    const boundaryPct = (lowLvl: number, highLvl: number): number => {
+      const yMid = (coords[lowLvl - 1].y + coords[highLvl - 1].y) * 0.5;
+      return Math.max(0, Math.min(100, (yMid / totalHeight) * 100));
+    };
+    const p90 = boundaryPct(89, 90);
+    const p71 = boundaryPct(70, 71);
+    const p51 = boundaryPct(50, 51);
+    const p31 = boundaryPct(30, 31);
+
+    const tArctic = REGION_THEMES[0];
+    const tEmerald = REGION_THEMES[1];
+    const tAmethyst = REGION_THEMES[2];
+    const tCrimson = REGION_THEMES[3];
+    const tGolden = REGION_THEMES[4];
+
+    this.elMapWorld.style.background = `linear-gradient(180deg,
+      ${tGolden.mapSeaBottom} 0%,
+      ${tGolden.mapSeaTop} ${(p90 - 1.2).toFixed(2)}%,
+      ${tCrimson.mapSeaBottom} ${(p90 + 1.2).toFixed(2)}%,
+      ${tCrimson.mapSeaTop} ${(p71 - 1.2).toFixed(2)}%,
+      ${tAmethyst.mapSeaBottom} ${(p71 + 1.2).toFixed(2)}%,
+      ${tAmethyst.mapSeaTop} ${(p51 - 1.2).toFixed(2)}%,
+      ${tEmerald.mapSeaBottom} ${(p51 + 1.2).toFixed(2)}%,
+      ${tEmerald.mapSeaTop} ${(p31 - 1.2).toFixed(2)}%,
+      ${tArctic.mapSeaBottom} ${(p31 + 1.2).toFixed(2)}%,
+      ${tArctic.mapSeaTop} 100%
+    )`;
+
+    // 1. Arka plan deniz akıntıları ve bölge rengine duyarlı noktalı rota çizgisi (SVG)
     let svgHtml = '';
     for (let w = 140; w < totalHeight; w += 220) {
-      svgHtml += `<path d="M 0 ${w} Q ${width * 0.35} ${w - 22}, ${width * 0.7} ${w + 8} T ${width} ${w - 6}" fill="none" stroke="rgba(186,230,253,0.12)" stroke-width="3" />`;
+      svgHtml += `<path d="M 0 ${w} Q ${width * 0.35} ${w - 22}, ${width * 0.7} ${w + 8} T ${width} ${w - 6}" fill="none" stroke="rgba(255,255,255,0.09)" stroke-width="3" />`;
     }
 
     for (let i = 0; i < coords.length - 1; i++) {
       const a = coords[i];
       const b = coords[i + 1];
+      const segTheme = getThemeForLevel(b.lvl);
       const isPathUnlocked = b.lvl <= maxUnlocked;
       const midY = (a.y + b.y) * 0.5;
       const stroke = isPathUnlocked
-        ? 'rgba(45, 248, 197, 0.72)'
-        : 'rgba(148, 197, 253, 0.24)';
+        ? segTheme.mapPathUnlocked
+        : segTheme.mapPathLocked;
       svgHtml += `<path d="M ${a.x} ${a.y + 18} C ${a.x} ${midY}, ${b.x} ${midY}, ${b.x} ${b.y + 18}" fill="none" stroke="${stroke}" stroke-width="5" stroke-dasharray="10 9" stroke-linecap="round"/>`;
     }
     this.elMapSvg.innerHTML = svgHtml;
 
-    // 2. Deniz üzerine serpiştirilmiş dekoratif Kutup Buzul Adaları
-    const islandLevels = [3, 8, 13, 18, 23, 28];
-    islandLevels.forEach((lvl, idx) => {
+    // 2. Bölge Sınırlarında Tema Başlığı Kapıları (31, 51, 71, 90)
+    for (const theme of REGION_THEMES) {
+      if (theme.startLevel <= 1) continue;
+      const prevNode = coords[theme.startLevel - 2];
+      const startNode = coords[theme.startLevel - 1];
+      const gateY = (prevNode.y + startNode.y) * 0.5 + 14;
+      const bannerEl = document.createElement('div');
+      bannerEl.className = 'map-zone-banner';
+      bannerEl.style.top = `${gateY}px`;
+      bannerEl.style.borderColor = theme.mapBannerAccent;
+      bannerEl.style.color = theme.mapBannerAccent;
+      const icon = theme.id === 'golden' ? '👑' : '✦';
+      bannerEl.textContent = `${icon} ${theme.name.toUpperCase()} (${theme.rangeLabel}) ${icon}`;
+      this.elMapIslands.appendChild(bannerEl);
+    }
+
+    // 3. 100 Bölüm Boyunca Her Bölgenin Kendi Temasına Uygun Dekoratif Adalar
+    for (let lvl = 3, idx = 0; lvl <= TOTAL_MAP_LEVELS - 2; lvl += 5, idx++) {
       const node = coords[lvl - 1];
-      // S-kıvrımının ters tarafındaki açık denize yerleştir
+      const islandTheme = getThemeForLevel(lvl);
       const onLeft = node.x >= centerX;
       const islandX = onLeft
-        ? Math.max(66, centerX - amplitude - 62)
-        : Math.min(width - 66, centerX + amplitude + 62);
+        ? Math.max(66, centerX - amplitude - 68)
+        : Math.min(width - 66, centerX + amplitude + 68);
       const islandEl = document.createElement('div');
       islandEl.className = 'map-island';
       islandEl.style.left = `${islandX}px`;
       islandEl.style.top = `${node.y - 30}px`;
-      islandEl.innerHTML = createArcticIslandSvg(idx);
+      islandEl.innerHTML = createThemedIslandSvg(islandTheme, idx);
       this.elMapIslands.appendChild(islandEl);
-    });
+    }
 
-    // 3. 30 Bölümün Mini Buz Kuyusu Kuleleri
+    // 4. 100 Bölümün Bölge Temalı Mini Kuleleri
     for (const pt of coords) {
+      const nodeTheme = getThemeForLevel(pt.lvl);
       const isUnlocked = pt.lvl <= maxUnlocked;
       const bestMult = bestMults[pt.lvl];
-      const isCurrentFrontier = pt.lvl === maxUnlocked && !bestMult;
+      const isLastReached = pt.lvl === maxUnlocked;
+      const isSelectedNode = pt.lvl === this.selectedMapLevel;
+      const isCurrentFrontier = isLastReached && !bestMult;
       const isCompleted = pt.lvl < maxUnlocked || Boolean(bestMult);
 
       const nodeEl = document.createElement('div');
@@ -653,7 +704,8 @@ export class UIManager {
         : isCompleted
           ? 'state-completed'
           : 'state-locked';
-      nodeEl.className = `map-tower-node ${stateClass} ${isUnlocked ? 'unlocked' : ''}`;
+      const ballClass = isSelectedNode ? 'has-bouncing-ball' : '';
+      nodeEl.className = `map-tower-node theme-${nodeTheme.id} ${stateClass} ${ballClass} ${isUnlocked ? 'unlocked' : ''}`;
       nodeEl.style.left = `${pt.x}px`;
       nodeEl.style.top = `${pt.y}px`;
 
@@ -661,11 +713,12 @@ export class UIManager {
         ? `<span class="map-best-mult">${bestMult}x</span>`
         : '';
       const labelHtml = isUnlocked ? `${pt.lvl}` : `🔒 ${pt.lvl}`;
+      const wideNumClass = pt.lvl >= 100 ? 'num-wide' : '';
 
       nodeEl.innerHTML = `
         <div class="map-disc">
           ${multHtml}
-          <span class="map-disc-num">${labelHtml}</span>
+          <span class="map-disc-num ${wideNumClass}">${labelHtml}</span>
         </div>
         <div class="map-shaft">
           <span class="map-ledge ledge-1"></span>
@@ -675,9 +728,22 @@ export class UIManager {
         <div class="map-water-ripple"></div>
       `;
 
+      // Seçili bölümün yuvarlak alanı içine oyuncunun aktif 3B topunu yerleştirip zıplat
+      if (isSelectedNode) {
+        const discEl = nodeEl.querySelector<HTMLElement>('.map-disc');
+        if (discEl) {
+          this.mapBallPreview.attachToDisc(discEl, this.skinStore.getActiveSkin());
+        }
+      }
+
       if (isUnlocked) {
         nodeEl.addEventListener('click', () => {
           if (this.mapDragMoved) return;
+          // İlk tıklamada topu bu bölümün üzerine taşıyıp zıplat; aynı bölüme 2. tıklamada oyunu başlat
+          if (this.selectedMapLevel !== pt.lvl) {
+            this.selectMapLevelNode(pt.lvl, nodeEl);
+            return;
+          }
           this.closeMap();
           this.onSelectLevelFromMap(pt.lvl);
         });
@@ -685,23 +751,24 @@ export class UIManager {
 
       this.elMapNodes.appendChild(nodeEl);
     }
+  }
 
-    // 4. Görseldeki gibi sıradaki aktif hedefi işaret eden 3B Turuncu-Altın Zıplayan Ok
-    const activeCoord = coords[maxUnlocked - 1];
-    if (activeCoord) {
-      const arrowEl = document.createElement('div');
-      arrowEl.className = 'map-hero-arrow';
-      if (maxUnlocked > 1) {
-        const prevCoord = coords[maxUnlocked - 2];
-        arrowEl.style.left = `${(prevCoord.x + activeCoord.x) * 0.5}px`;
-        arrowEl.style.top = `${(prevCoord.y + activeCoord.y) * 0.5 - 6}px`;
-      } else {
-        arrowEl.style.left = `${activeCoord.x}px`;
-        arrowEl.style.top = `${activeCoord.y + 84}px`;
-      }
-      arrowEl.innerHTML = createHeroArrowSvg();
-      this.elMapNodes.appendChild(arrowEl);
+  private selectMapLevelNode(levelNumber: number, targetNodeEl: HTMLElement): void {
+    this.selectedMapLevel = levelNumber;
+
+    const prevNodes = this.elMapNodes.querySelectorAll<HTMLElement>(
+      '.map-tower-node.has-bouncing-ball'
+    );
+    prevNodes.forEach((n) => n.classList.remove('has-bouncing-ball'));
+
+    targetNodeEl.classList.add('has-bouncing-ball');
+    const discEl = targetNodeEl.querySelector<HTMLElement>('.map-disc');
+    if (discEl) {
+      this.mapBallPreview.attachToDisc(discEl, this.skinStore.getActiveSkin());
     }
+
+    this.elMapPlayText.textContent = `BÖLÜM ${levelNumber} OYNA`;
+    this.onPreviewLevelFromMap();
   }
 
   // ==========================================================================
@@ -779,6 +846,7 @@ export class UIManager {
         btn.textContent = 'Seç';
         btn.addEventListener('click', () => {
           this.skinStore.selectOrBuySkin(skin.id);
+          this.mapBallPreview.setSkin(this.skinStore.getActiveSkin());
           this.onSkinChanged();
           this.renderShopItems();
         });
@@ -793,6 +861,7 @@ export class UIManager {
           const res = this.skinStore.selectOrBuySkin(skin.id);
           if (res.success) {
             this.updateCrystals(this.skinStore.getCrystals());
+            this.mapBallPreview.setSkin(this.skinStore.getActiveSkin());
             this.onSkinChanged();
             this.renderShopItems();
           }
@@ -1121,11 +1190,11 @@ export class UIManager {
 
     this.elLcTitle.textContent =
       level >= TOTAL_MAP_LEVELS
-        ? '30. Bölüm Finali Tamamlandı!'
+        ? `${TOTAL_MAP_LEVELS}. Bölüm Finali Tamamlandı!`
         : `Bölüm ${level} Tamamlandı!`;
     this.btnNextLevel.textContent =
       level >= TOTAL_MAP_LEVELS
-        ? 'Haritaya Dön (30/30 ★)'
+        ? `Haritaya Dön (${TOTAL_MAP_LEVELS}/${TOTAL_MAP_LEVELS} ★)`
         : `Bölüm ${level + 1}'e Geç`;
     this.elLcCrystalBanner.textContent = `+${bonusCrystals} ◆ Kutup Kristali Kazanıldı`;
 

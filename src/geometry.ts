@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { RegionTheme } from './themes';
 import {
   BonusFloorData,
   MAX_BONUS_MULTIPLIER,
@@ -647,6 +648,24 @@ export class AssetLibrary {
     };
   }
 
+  /**
+   * Seçilen bölümün bölge temasına göre sütun, halka, çatlak buz ve kor renklerini günceller.
+   */
+  public applyTheme(theme: RegionTheme): void {
+    this.pillarMaterial.color.set(theme.pillarColor);
+    this.pillarMaterial.emissive.set(theme.pillarEmissive);
+    this.pillarGlowRingMat.color.set(theme.pillarRingColor);
+
+    this.iceMaterial.color.set(theme.iceColor);
+    this.iceMaterial.emissive.set(theme.iceEmissive);
+
+    this.crackedIceMaterial.color.set(theme.crackedColor);
+    this.crackedIceMaterial.emissive.set(theme.crackedEmissive);
+
+    this.emberMaterial.color.set(theme.emberColor);
+    this.emberMaterial.emissive.set(theme.emberEmissive);
+  }
+
   public getSliceGeometry(
     span: number,
     variant: SliceVariant
@@ -772,18 +791,33 @@ export class AssetLibrary {
   public createBonusFloorGroup(bonusFloor: BonusFloorData): THREE.Group {
     const group = new THREE.Group();
     group.position.y = bonusFloor.y;
+    // Bitiş çizgisi geçilene kadar tüm bonus katmanları ve engelleri tamamen gizlidir!
+    group.visible = false;
+    group.scale.set(0.08, 0.25, 0.08);
 
     const safeMat = this.bonusMaterials.get(bonusFloor.multiplier) ?? this.iceMaterial;
 
     for (const slice of bonusFloor.slices) {
       const isObstacle = slice.type === 'EMBER';
-      const geo = this.getSliceGeometry(slice.span, isObstacle ? 'EMBER' : 'SAFE');
-      const mat = isObstacle ? this.finaleObstacleMaterial : safeMat;
-      const mesh = new THREE.Mesh(geo, mat);
-      mesh.rotation.y = slice.startSector * SECTOR_ANGLE;
-      mesh.userData.midAngle = (slice.startSector + slice.span * 0.5) * SECTOR_ANGLE;
-      mesh.userData.sliceId = slice.id;
-      group.add(mesh);
+      if (isObstacle) {
+        const obsGeo = this.getSliceGeometry(slice.span, 'EMBER');
+        const obsMesh = new THREE.Mesh(obsGeo, this.finaleObstacleMaterial);
+        obsMesh.rotation.y = slice.startSector * SECTOR_ANGLE;
+        obsMesh.userData.midAngle = (slice.startSector + slice.span * 0.5) * SECTOR_ANGLE;
+        obsMesh.userData.sliceId = slice.id;
+        obsMesh.userData.isBonusObstacle = true;
+        obsMesh.visible = false;
+        obsMesh.position.y = -0.22;
+        obsMesh.scale.set(0.18, 0.05, 0.18);
+        group.add(obsMesh);
+      } else {
+        const geo = this.getSliceGeometry(slice.span, 'SAFE');
+        const mesh = new THREE.Mesh(geo, safeMat);
+        mesh.rotation.y = slice.startSector * SECTOR_ANGLE;
+        mesh.userData.midAngle = (slice.startSector + slice.span * 0.5) * SECTOR_ANGLE;
+        mesh.userData.sliceId = slice.id;
+        group.add(mesh);
+      }
     }
 
     const badgeMat = this.badgeMaterials.get(bonusFloor.multiplier);
@@ -852,6 +886,7 @@ export class AuroraBackdrop {
   public readonly group = new THREE.Group();
   private ribbons: {
     mesh: THREE.Mesh;
+    width: number;
     basePositions: Float32Array;
     cols: number;
     phaseOffset: number;
@@ -860,6 +895,61 @@ export class AuroraBackdrop {
   constructor() {
     this.createRibbon(18, 11, -13.5, 4.5, 0.0, '#2df8c5', '#38bdf8');
     this.createRibbon(22, 9.5, -16.5, 7.2, 2.1, '#38bdf8', '#818cf8');
+  }
+
+  private paintRibbonColors(
+    geo: THREE.BufferGeometry,
+    width: number,
+    bottomHex: string,
+    topHex: string
+  ): void {
+    const pos = geo.attributes.position as THREE.BufferAttribute;
+    const count = pos.count;
+    let colorAttr = geo.getAttribute('color') as THREE.BufferAttribute | undefined;
+    const colors = colorAttr
+      ? (colorAttr.array as Float32Array)
+      : new Float32Array(count * 3);
+
+    const colBottom = new THREE.Color(bottomHex);
+    const colTop = new THREE.Color(topHex);
+
+    for (let i = 0; i < count; i++) {
+      const x = pos.getX(i);
+      const y = pos.getY(i);
+      const normX = x / (width * 0.5);
+      const isTop = y > 0;
+      const edgeFade = Math.max(0, 1 - Math.abs(normX) * 0.85);
+      const c = isTop ? colTop : colBottom;
+      const brightness = isTop ? 0.14 * edgeFade : 0.74 * edgeFade;
+      colors[i * 3] = c.r * brightness;
+      colors[i * 3 + 1] = c.g * brightness;
+      colors[i * 3 + 2] = c.b * brightness;
+    }
+
+    if (colorAttr) {
+      colorAttr.needsUpdate = true;
+    } else {
+      geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    }
+  }
+
+  public applyTheme(theme: RegionTheme): void {
+    if (this.ribbons[0]) {
+      this.paintRibbonColors(
+        this.ribbons[0].mesh.geometry,
+        this.ribbons[0].width,
+        theme.aurora1Bottom,
+        theme.aurora1Top
+      );
+    }
+    if (this.ribbons[1]) {
+      this.paintRibbonColors(
+        this.ribbons[1].mesh.geometry,
+        this.ribbons[1].width,
+        theme.aurora2Bottom,
+        theme.aurora2Top
+      );
+    }
   }
 
   private createRibbon(
@@ -875,28 +965,15 @@ export class AuroraBackdrop {
     const geo = new THREE.PlaneGeometry(width, height, cols, 1);
     const pos = geo.attributes.position as THREE.BufferAttribute;
     const count = pos.count;
-    const colors = new Float32Array(count * 3);
-
-    const colBottom = new THREE.Color(bottomHex);
-    const colTop = new THREE.Color(topHex);
 
     for (let i = 0; i < count; i++) {
       const x = pos.getX(i);
-      const y = pos.getY(i);
       const normX = x / (width * 0.5);
       const zCurve = Math.cos(normX * 1.2) * 2.2;
       pos.setZ(i, zCurve);
-
-      const isTop = y > 0;
-      const edgeFade = Math.max(0, 1 - Math.abs(normX) * 0.85);
-      const c = isTop ? colTop : colBottom;
-      const brightness = isTop ? 0.12 * edgeFade : 0.72 * edgeFade;
-      colors[i * 3] = c.r * brightness;
-      colors[i * 3 + 1] = c.g * brightness;
-      colors[i * 3 + 2] = c.b * brightness;
     }
 
-    geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    this.paintRibbonColors(geo, width, bottomHex, topHex);
 
     const mat = new THREE.MeshBasicMaterial({
       vertexColors: true,
@@ -913,6 +990,7 @@ export class AuroraBackdrop {
 
     this.ribbons.push({
       mesh,
+      width,
       basePositions: new Float32Array(pos.array as Float32Array),
       cols,
       phaseOffset

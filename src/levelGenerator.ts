@@ -11,6 +11,17 @@ import {
 
 export const FLOOR_SPACING = 2.55;
 export const BONUS_FLOOR_SPACING = 2.7;
+export const DIFFICULTY_STEP_LEVELS = 15;
+const MAX_DIFFICULTY_TIER = 6; // 1-15 (0), 16-30 (1), 31-45 (2), 46-60 (3), 61-75 (4), 76-90 (5), 91-100 (6)
+
+/** Bölüm numarasına göre yalnızca her 15 bölümde bir artan zorluk kademesi (0..6) */
+export function getDifficultyTier(levelNumber: number): number {
+  const lvl = Math.max(1, Math.floor(levelNumber));
+  return Math.min(
+    MAX_DIFFICULTY_TIER,
+    Math.floor((lvl - 1) / DIFFICULTY_STEP_LEVELS)
+  );
+}
 
 function modSector(s: number): number {
   return ((s % SECTOR_COUNT) + SECTOR_COUNT) % SECTOR_COUNT;
@@ -287,10 +298,13 @@ export function generateLevel(levelNumber: number, attemptSalt = 0): GeneratedLe
   const lvl = Math.max(1, levelNumber);
   const rng = createRng(lvl * 7919 + attemptSalt * 104729 + 1337);
 
-  // Ana oyun akıcı ve keyifli uzunlukta (26..40 kat)
-  const floorCount = Math.min(40, 24 + Math.floor(lvl * 1.3));
-  // Ana oyunda zorluk çok yumuşak artar (üst sınır düşük tutuldu ki iniş hep ferah kalsın!)
-  const mainEaseDifficulty = Math.min(0.45, (lvl - 1) / 28);
+  // Zorluk her bölümde değil, yalnızca 15 bölümde bir kademe atlar:
+  // Kademe 0: 1-15 | Kademe 1: 16-30 | Kademe 2: 31-45 | Kademe 3: 46-60 | Kademe 4: 61-75 | Kademe 5: 76-90 | Kademe 6: 91-100
+  const tier = getDifficultyTier(lvl); // 0..6
+  const tierNorm = tier / MAX_DIFFICULTY_TIER; // 0.0 -> 1.0 (yalnızca 15 bölümde bir değişir)
+
+  // Kat sayısı da 15 bölümde bir artar (24 -> 28 -> 32 -> 36 -> 40 -> 44 -> 48 kat)
+  const floorCount = 24 + tier * 4;
 
   const floors: FloorData[] = [];
   let prevPrimaryGapCenter = 0;
@@ -298,28 +312,30 @@ export function generateLevel(levelNumber: number, attemptSalt = 0): GeneratedLe
   let chuteRemaining = 0;
   let chuteDir: -1 | 0 | 1 = 0;
 
-  // Ana oyunda dopamin tüneli olasılığı tüm bölümlerde çok yüksek (%88 -> en az %70)
-  const chuteTriggerChance = 0.88 - mainEaseDifficulty * 0.35;
+  // Dopamin tüneli olasılığı: ilk 15 bölümde %88, her 15 bölümde kademeli azalarak son kademede %56
+  const chuteTriggerChance = 0.88 - tierNorm * 0.32;
+  const chuteMinLen = Math.max(4, 9 - tier);
+  const secondaryGapChance = Math.max(0.18, 0.54 - tier * 0.06);
 
   for (let i = 0; i < floorCount; i++) {
     const sectors: SectorType[] = new Array<SectorType>(SECTOR_COUNT).fill('SAFE');
 
     if (i === 0) {
-      const gapWidth = 4;
+      const gapWidth = tier <= 2 ? 4 : 3;
       const gapStart = 4 + Math.floor(rng() * 4);
       for (let g = 0; g < gapWidth; g++) {
         sectors[modSector(gapStart + g)] = 'GAP';
       }
       prevPrimaryGapCenter = modSector(gapStart + Math.floor(gapWidth / 2));
 
-      // Her bölümde ferah bir açılış tüneliyle başla
-      chuteRemaining = 10 + Math.floor(rng() * 7);
+      // Açılış tüneli uzunluğu da 15 bölümlük kademeye göre belirlenir
+      chuteRemaining = Math.max(5, 11 - tier) + Math.floor(rng() * 5);
       chuteDir = rng() < 0.5 ? 0 : rng() < 0.5 ? 1 : -1;
     } else {
       const prevSectors = floors[i - 1].sectors;
 
       if (chuteRemaining <= 0 && rng() < chuteTriggerChance) {
-        chuteRemaining = 8 + Math.floor(rng() * 9); // 8..16 katlık keyifli düşüş koridorları
+        chuteRemaining = chuteMinLen + Math.floor(rng() * 6);
         chuteDir = rng() < 0.52 ? 0 : rng() < 0.5 ? 1 : -1;
       }
 
@@ -328,18 +344,25 @@ export function generateLevel(levelNumber: number, attemptSalt = 0): GeneratedLe
 
       if (chuteRemaining > 0) {
         chuteRemaining--;
-        // Geniş ve rahat boşluklar (4 veya 5 dilim = 120°-150°, bazen 3 dilim = 90°)
         const rGap = rng();
-        gapWidth = rGap < 0.25 ? 5 : rGap < 0.82 ? 4 : 3;
+        const fiveSliceChance = Math.max(0.04, 0.3 - tier * 0.045);
+        const fourSliceCutoff = Math.max(0.38, 0.86 - tier * 0.08);
+        gapWidth =
+          rGap < fiveSliceChance ? 5 : rGap < fourSliceCutoff ? 4 : 3;
 
         if (chuteDir === 0) {
-          shift = rng() < 0.8 ? 0 : rng() < 0.5 ? 1 : -1;
+          shift = rng() < Math.max(0.55, 0.82 - tier * 0.04) ? 0 : rng() < 0.5 ? 1 : -1;
         } else {
-          shift = rng() < 0.4 ? 0 : chuteDir;
+          shift = rng() < 0.38 ? 0 : chuteDir;
         }
       } else {
-        gapWidth = rng() < 0.72 ? 4 : 3;
-        shift = (rng() < 0.5 ? 1 : -1) * (2 + Math.floor(rng() * 2));
+        const rOut = rng();
+        if (tier >= 4 && rOut < 0.22 + (tier - 4) * 0.08) {
+          gapWidth = 2; // 61. bölümden (Kademe 4) itibaren tünel dışında 2 dilimlik (60°) hassas boşluklar
+        } else {
+          gapWidth = rOut < Math.max(0.3, 0.76 - tier * 0.08) ? 4 : 3;
+        }
+        shift = (rng() < 0.5 ? 1 : -1) * (2 + Math.floor(rng() * (tier >= 3 ? 3 : 2)));
       }
 
       const gapStart = modSector(prevPrimaryGapCenter + shift - Math.floor(gapWidth / 2));
@@ -348,8 +371,8 @@ export function generateLevel(levelNumber: number, attemptSalt = 0): GeneratedLe
       }
       const currentGapCenter = modSector(gapStart + Math.floor(gapWidth / 2));
 
-      // Ana oyunda sıkça ikinci bir yardımcı boşluk da bulunur
-      if (gapWidth <= 4 && rng() < 0.48) {
+      // Yardımcı ikinci boşluk olasılığı da 15 bölümde bir kademelenir
+      if (gapWidth <= 4 && rng() < secondaryGapChance) {
         const secStart = modSector(gapStart + 6 + Math.floor(rng() * 2));
         if (
           sectors[modSector(secStart - 1)] !== 'GAP' &&
@@ -360,19 +383,53 @@ export function generateLevel(levelNumber: number, attemptSalt = 0): GeneratedLe
         }
       }
 
-      // Ana oyunda kor dilimleri az ve boşluk ağzından uzak (akışı kesmez, sadece hafif dikkat unsuru)
-      const targetEmbers =
-        i % 3 === 0 ? 0 : rng() < 0.55 + mainEaseDifficulty * 0.4 ? 1 : lvl >= 5 && rng() < 0.35 ? 2 : 0;
+      // Kor (EMBER) sayısı ve sıklığı yalnızca 15 bölümlük kademeye (tier 0..6) bağlı olarak artar!
+      const noEmberMod = tier <= 1 ? 3 : tier <= 3 ? 4 : 5;
+      let targetEmbers = 0;
+      if (i % noEmberMod !== 0) {
+        const rEmber = rng();
+        if (tier === 0) {
+          // Bölüm 1-15: En fazla 1 kor, ferah başlangıç
+          targetEmbers = rEmber < 0.52 ? 1 : 0;
+        } else if (tier === 1) {
+          // Bölüm 16-30: 1 kor yaygın, bazen 2 kor
+          targetEmbers = rEmber < 0.24 ? 2 : rEmber < 0.72 ? 1 : 0;
+        } else if (tier === 2) {
+          // Bölüm 31-45: 1-2 kor dengeli
+          targetEmbers = rEmber < 0.42 ? 2 : rEmber < 0.82 ? 1 : 0;
+        } else if (tier === 3) {
+          // Bölüm 46-60: 2 kor yaygın, zaman zaman 3 kor
+          targetEmbers = rEmber < 0.22 ? 3 : rEmber < 0.68 ? 2 : rEmber < 0.9 ? 1 : 0;
+        } else if (tier === 4) {
+          // Bölüm 61-75: 2-3 kor
+          targetEmbers = rEmber < 0.38 ? 3 : rEmber < 0.8 ? 2 : 1;
+        } else if (tier === 5) {
+          // Bölüm 76-90: 2-3 kor, bazen 4 kor
+          targetEmbers = rEmber < 0.24 ? 4 : rEmber < 0.64 ? 3 : 2;
+        } else {
+          // Bölüm 91-100: Zirve kademesi (2-4 kor, her kat %100 geçilebilir)
+          targetEmbers = rEmber < 0.38 ? 4 : rEmber < 0.78 ? 3 : 2;
+        }
+      }
 
       const edgeLeft = modSector(gapStart - 1);
       const edgeRight = modSector(gapStart + gapWidth);
+      // 46. bölümden (Kademe 3) itibaren boşluğun tek bir kenarına kor yaklaşabilir (diğer kenar hep güvenli kalır)
+      const guardedGapEdge =
+        tier >= 3 && rng() < 0.35 + (tier - 3) * 0.12
+          ? i % 2 === 0
+            ? edgeLeft
+            : edgeRight
+          : -1;
+
       const safeAwayCandidates: number[] = [];
       for (let s = 0; s < SECTOR_COUNT; s++) {
+        const isAllowedEdge =
+          s === guardedGapEdge || (s !== edgeLeft && s !== edgeRight);
         if (
           sectors[s] === 'SAFE' &&
           prevSectors[s] !== 'GAP' &&
-          s !== edgeLeft &&
-          s !== edgeRight
+          isAllowedEdge
         ) {
           safeAwayCandidates.push(s);
         }
@@ -429,9 +486,10 @@ export function generateLevel(levelNumber: number, attemptSalt = 0): GeneratedLe
   // Her bölümde 1 adet altın anahtar: bölümün orta kısmında bir katın boşluğu içinde süzülür
   placeLevelKey(floors, floorCount, rng);
 
-  // Çatlak İnce Buz panelleri
+  // Çatlak İnce Buz panelleri (kademeye göre %40 -> %58)
+  const crackedChance = 0.4 + tierNorm * 0.18;
   for (let i = 1; i < floorCount; i++) {
-    if (rng() < 0.48) {
+    if (rng() < crackedChance) {
       const f = floors[i];
       const safeIndices: number[] = [];
       for (let s = 0; s < SECTOR_COUNT; s++) {
@@ -491,7 +549,7 @@ export function generateLevel(levelNumber: number, attemptSalt = 0): GeneratedLe
       };
     }
 
-    nextPowerFloor += 4 + Math.floor(rng() * 4);
+    nextPowerFloor += 4 + Math.floor(tier / 3) + Math.floor(rng() * 4);
   }
 
   // Boşluk içi ve dilim üstü kristaller
@@ -648,12 +706,13 @@ export function generateLevel(levelNumber: number, attemptSalt = 0): GeneratedLe
       enforceMinimumGapWidth(bSectors);
     }
 
-    // 3. Yumuşatılmış halka dönüş hızı: 2x..5x sabit, 6x -> 20x arası 0.12'den 0.76 rad/sn'ye kademeli artış
+    // 3. Yumuşatılmış halka dönüş hızı: 2x..5x sabit, 6x -> 20x arası kademeli artış (15 bölümlük kademeyle hafifçe ölçeklenir)
     let spinSpeed = 0;
     if (mult >= 6) {
-      const spinProgress = (mult - 5) / (MAX_BONUS_MULTIPLIER - 5);
+      const spinProgress = (mult - 5) / Math.max(1, MAX_BONUS_MULTIPLIER - 5);
+      const tierSpinScale = 0.88 + tierNorm * 0.26;
       const dir = b % 2 === 0 ? 1 : -1;
-      spinSpeed = dir * (0.12 + spinProgress * 0.64);
+      spinSpeed = dir * (0.12 + spinProgress * 0.64) * tierSpinScale;
     }
 
     const bonusY = finishLineY - (b + 1) * BONUS_FLOOR_SPACING;

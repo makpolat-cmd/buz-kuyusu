@@ -43,6 +43,7 @@ export class ParticleSystem {
 
   private flyingSlices: FlyingSlice[] = [];
   private snowInstanced: THREE.InstancedMesh;
+  private snowMat: THREE.MeshBasicMaterial;
   private snowOffsets: {
     x: number;
     y: number;
@@ -93,12 +94,12 @@ export class ParticleSystem {
     this.scene.add(this.instanced);
 
     const snowGeo = new THREE.OctahedronGeometry(0.055, 0);
-    const snowMat = new THREE.MeshBasicMaterial({
+    this.snowMat = new THREE.MeshBasicMaterial({
       color: new THREE.Color('#bae6fd'),
       transparent: true,
       opacity: 0.55
     });
-    this.snowInstanced = new THREE.InstancedMesh(snowGeo, snowMat, AMBIENT_SNOW_COUNT);
+    this.snowInstanced = new THREE.InstancedMesh(snowGeo, this.snowMat, AMBIENT_SNOW_COUNT);
     this.snowInstanced.frustumCulled = false;
 
     for (let i = 0; i < AMBIENT_SNOW_COUNT; i++) {
@@ -113,6 +114,10 @@ export class ParticleSystem {
       });
     }
     this.scene.add(this.snowInstanced);
+  }
+
+  public setAmbientSnowColor(hex: string): void {
+    this.snowMat.color.set(hex);
   }
 
   public emitBurst(
@@ -274,6 +279,7 @@ export class ParticleSystem {
     for (const child of children) {
       if (
         child.userData.isPowerUp ||
+        child.userData.isKey ||
         child.userData.isDecal ||
         child.userData.isCrystal ||
         child.userData.isDecoration
